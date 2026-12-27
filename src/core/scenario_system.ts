@@ -50,6 +50,15 @@ export interface ScenarioCityData {
     profile?: ScenarioCityProfile;
 }
 
+export interface ScenarioEventTreeNode {
+    id: string;
+    title?: string;
+    description?: string;
+    triggerYear?: number;
+    triggerMonth?: number;
+    nextEventId?: string;
+}
+
 export interface ScenarioData {
     id: string;
     title_kr: string;
@@ -60,6 +69,12 @@ export interface ScenarioData {
     factions: ScenarioFaction[];
     /** 수도 외 도시 데이터 [5][49] */
     cities?: ScenarioCityData[];
+    /** [309] 모드 시나리오 로스터 — 인덱스별 무장 ID 목록 */
+    mod_rosters?: Record<number, string[]>;
+    /** [309] 모드 시나리오 이벤트 트리 */
+    mod_events?: readonly ScenarioEventTreeNode[];
+    /** [309] 모드 시나리오 출처 모드 ID */
+    mod_id?: string;
     special_conditions: {
         victory: string;
         historical_mode: boolean;
@@ -72,18 +87,38 @@ export interface ScenarioData {
 // ============================================================
 
 let cachedScenarios: ScenarioData[] | null = null;
+/** [309] 런타임 모드가 주입한 시나리오 — 언로드 시 제거된다. */
+let runtimeModScenarios: ScenarioData[] = [];
+
+function mergedScenarios(): ScenarioData[] {
+    return [...(cachedScenarios ?? []), ...runtimeModScenarios];
+}
 
 export async function loadScenarios(): Promise<ScenarioData[]> {
-    if (cachedScenarios) return cachedScenarios;
+    if (cachedScenarios) return mergedScenarios();
     const res = await fetch('./src/data/scenarios/index.json');
     if (!res.ok) throw new Error(`시나리오 데이터 로드 실패: ${res.status}`);
     const data = (await res.json()) as ScenarioData[];
     cachedScenarios = data;
-    return data;
+    return mergedScenarios();
 }
 
 export function getCachedScenarios(): ScenarioData[] {
-    return cachedScenarios ?? [];
+    return mergedScenarios();
+}
+
+/** [309] 모드 시나리오를 런타임 목록에 반영한다. 기본 시나리오와 같은 ID면 모드가 우선한다. */
+export function setModScenarios(scenarios: readonly ScenarioData[]): void {
+    runtimeModScenarios = scenarios.filter(s => !(cachedScenarios ?? []).some(b => b.id === s.id));
+}
+
+/** [309] 모드 언로드 시 해당 모드 시나리오를 제거한다. */
+export function removeModScenariosByModId(modId: string): void {
+    runtimeModScenarios = runtimeModScenarios.filter(s => s.mod_id !== modId);
+}
+
+export function getRuntimeModScenarios(): ScenarioData[] {
+    return [...runtimeModScenarios];
 }
 
 /**
@@ -1295,8 +1330,9 @@ export function buildWorld(scenario: ScenarioData, playerFactionIndex: number): 
         if (usedCityIds.has(cityId)) cityId = `${cityId}_${idx}`;
         usedCityIds.add(cityId);
 
-        // 역사적 무장 명단 (없으면 군주+부장 3으로 폴백)
-        const roster = SCENARIO_ROSTERS[`${scenario.id}:${idx}`]
+        // 역사적 무장 명단 (모드 시나리오 로스터 우선, 없으면 역사 로스터/폴백)
+        const roster = scenario.mod_rosters?.[idx]
+            ?? SCENARIO_ROSTERS[`${scenario.id}:${idx}`]
             ?? [leaderId, `${leaderId}_gen1`, `${leaderId}_gen2`, `${leaderId}_gen3`];
 
         officers.push(buildOfficer(roster[0], cityId, factionId, year, true));

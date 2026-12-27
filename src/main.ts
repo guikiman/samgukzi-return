@@ -15,8 +15,9 @@ import { CITY_SCENE_ART_PATH, anchorFor, clampAnchorToCover, mapAnchorToStage, r
 import { mergeCityAndFreeOfficers, isFreeOfficer, isFreeOfficerInCity, officerRoleLabel } from './core/city_officer_roster.js';
 import { BattleFrontend, DeployableUnit, BattlePhase } from './core/battle_frontend.js';
 import { TitleScreen } from './core/title_screen.js';
-import { loadScenarios, getCachedScenarios, buildWorld, getKnownOfficerName, resolveProtagonistId } from './core/scenario_system.js';
+import { loadScenarios, getCachedScenarios, setModScenarios, buildWorld, getKnownOfficerName, resolveProtagonistId } from './core/scenario_system.js';
 import type { BuiltWorld, ScenarioData } from './core/scenario_system.js';
+import { convertModScenarios } from './core/mod_scenario_adapter.js';
 import {
     buildTribeRoster, tribesNearCity, quoteGrainForGold, grainPricePerUnit,
     requestGrainAid, requestTroopAid, demandRetraction, tradeGrainForGold, tradeGoldForGrain,
@@ -74,8 +75,18 @@ import { ReplayShareManager } from './core/replay_share_manager.js';
 import type { ReplayActionLog, ReplayCommandEvent } from './core/replay_share_manager.js';
 import { ReplayViewer, REPLAY_HEX_SIZE } from './core/replay_viewer.js';
 import { ReplaySpeedControls } from './ui/replay_speed_controls.js';
+// [312] 리플레이 공유 소셜 카드 / [191-200] 턴 종료 수치 팝업
+import {
+    summarizeReplayForSocialCard,
+    applyReplaySocialCardMeta,
+    formatReplaySocialCardText,
+    createReplaySocialCardDataUrl,
+} from './core/replay_social_card.js';
+import { computeTurnEndPopups, snapshotBattleUnits } from './core/turn_end_popups.js';
+import { renderTurnEndPopupsHtml } from './ui/turn_end_popups_ui.js';
 import { RuntimeModLoader } from './core/runtime_mod_loader.js';
-import { renderModManagerHtml } from './ui/mod_manager_panel.js';
+import { renderModManagerHtml, renderCommunityGalleryHtml } from './ui/mod_manager_panel.js';
+import { buildDiscussionsUrl, type CommunityModEntry } from './core/community_mod_gallery.js';
 import { setupSwUpdateNotifier, type SwUpdateNotifier } from './core/sw_update_notifier.js';
 import { MultiTabMutexCoordinator } from './core/multi_tab_mutex_coordinator.js';
 import { checkInteraction, executeInteraction, getAffinityBetween, GIFT_ITEMS, calculateGiftAffinity, type GiftItemId, type GiftOptions } from './core/officer_interaction_system.js';
@@ -4872,8 +4883,25 @@ btnBattleStart.addEventListener('click', () => {
     updateBattleUI();
 });
 
+// [191-200] 턴 종료 수치 팝업 레이어 — 사기 변동/격파 수치를 잠시 표시
+let turnPopupTimer: ReturnType<typeof setTimeout> | null = null;
+function showTurnEndPopups(popups: ReturnType<typeof computeTurnEndPopups>): void {
+    const layer = document.getElementById('turn-end-popup-layer');
+    if (!layer || popups.length === 0) return;
+    layer.innerHTML = renderTurnEndPopupsHtml(popups);
+    if (turnPopupTimer) clearTimeout(turnPopupTimer);
+    turnPopupTimer = setTimeout(() => {
+        layer.innerHTML = '';
+        turnPopupTimer = null;
+    }, 2400);
+}
+
 btnEndTurn.addEventListener('click', () => {
+    const before = snapshotBattleUnits(battleFrontend.getState().units);
     battleFrontend.endTurn();
+    const after = snapshotBattleUnits(battleFrontend.getState().units);
+    // [191-200] 사기 변동/격파 수치 팝업
+    showTurnEndPopups(computeTurnEndPopups(before, after));
     addLog('턴 종료');
     updateBattleUI();
 });
@@ -4898,6 +4926,16 @@ btnBattleReplay.addEventListener('click', async () => {
     const url = `${location.origin}${location.pathname}?replay=${compressed}`;
     const panel = document.getElementById('replay-panel')!;
     document.getElementById('rp-content')!.textContent = url;
+    // [312] 소셜 카드 — OG/Twitter 메타와 전투 스코어 요약 이미지 갱신
+    const cardSummary = summarizeReplayForSocialCard(replayManager.getLogs());
+    applyReplaySocialCardMeta(document, cardSummary, url);
+    const cardSummaryEl = document.getElementById('rp-card-summary');
+    if (cardSummaryEl) cardSummaryEl.textContent = `${cardSummary.title} — ${cardSummary.description}`;
+    const cardPreviewEl = document.getElementById('rp-card-preview') as HTMLImageElement | null;
+    if (cardPreviewEl) {
+        cardPreviewEl.src = createReplaySocialCardDataUrl(cardSummary);
+        cardPreviewEl.style.display = 'block';
+    }
     panel.style.display = 'flex';
     addLog(`🎬 리플레이 URL 생성 완료 (${(compressed.length / 1024).toFixed(1)}kB, 액션 ${replayManager.logCount}건)`);
 });
@@ -4907,6 +4945,12 @@ document.getElementById('rp-close')?.addEventListener('click', () => {
 document.getElementById('rp-copy')?.addEventListener('click', () => {
     const text = document.getElementById('rp-content')!.textContent ?? '';
     void navigator.clipboard?.writeText(text).then(() => addLog('📋 리플레이 URL이 클립보드에 복사되었습니다'));
+});
+document.getElementById('rp-copy-card')?.addEventListener('click', () => {
+    const url = document.getElementById('rp-content')!.textContent ?? '';
+    const summary = summarizeReplayForSocialCard(replayManager.getLogs());
+    const text = formatReplaySocialCardText(summary, url);
+    void navigator.clipboard?.writeText(text).then(() => addLog('📋 리플레이 소셜 카드 요약이 클립보드에 복사되었습니다'));
 });
 
 // [312] 리플레이 뷰어 — 공유 URL 접속 시 헥스 맵 애니메이션 재생
@@ -4943,6 +4987,9 @@ function checkReplayParam(): void {
             addLog('⚠️ 리플레이 데이터 복원 실패 — 기본 속도 1x로 복구');
             return;
         }
+        // [312] 소셜 카드 메타 갱신 — 공유 링크 미리보기에 전투 스코어 요약 표시
+        const sharedSummary = summarizeReplayForSocialCard(logs);
+        applyReplaySocialCardMeta(document, sharedSummary, location.href);
         // 리플레이 재생 모드 — 타이틀을 덮고 헥스 전장에서 애니메이션 재생 [312]
         const unitCount = prepareReplayPlayback(logs);
         if (unitCount === 0) {
@@ -5142,6 +5189,15 @@ function showModToast(msg: string, ok: boolean): void {
     modToastTimer = setTimeout(() => { toast.style.display = 'none'; }, 4000);
 }
 
+/** [309] 커뮤니티 갤러리 캐시 — fetch 없이도 공유 페이지 링크는 항상 표시 */
+let communityModEntries: CommunityModEntry[] = [];
+
+/** [309] 모드 시나리오 정의를 시나리오 시스템에 반영한다. */
+function syncModScenariosFromLoader(): void {
+    const bundles = modLoader?.getLoadedScenarioBundles() ?? [];
+    setModScenarios(convertModScenarios(bundles));
+}
+
 /**
  * [309] 모드 관리 목록 갱신 — 화면 설정 패널 안의 MOD 섹션.
  * 패널이 아직 열린 적 없으면 DOM 이 없으므로 조용히 넘어간다.
@@ -5150,7 +5206,9 @@ function refreshModManagerPanel(): void {
     const host = document.getElementById('mod-manager-section');
     if (!host) return;
     const mods = modLoader?.getLoadedMods() ?? [];
-    host.innerHTML = renderModManagerHtml(mods);
+    const conflicts = modLoader?.getConflicts() ?? [];
+    host.innerHTML = renderModManagerHtml(mods, conflicts)
+        + renderCommunityGalleryHtml(communityModEntries, buildDiscussionsUrl());
     host.querySelectorAll<HTMLButtonElement>('.mod-remove-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
             const modId = btn.dataset.modId;
@@ -5161,6 +5219,7 @@ function refreshModManagerPanel(): void {
                 const label = meta ? `${meta.name} v${meta.version}` : modId;
                 showModToast(`🧹 모드 제거: ${label}`, true);
                 addLog(`🧹 모드 제거: ${label} — 반영 내용을 되돌렸습니다 [309]`);
+                syncModScenariosFromLoader();
                 syncChinaMapCities();
                 updateSettlementPanel();
             } else {
@@ -5170,6 +5229,26 @@ function refreshModManagerPanel(): void {
             refreshModManagerPanel();
         });
     });
+    // [301] 중복 ID 우선순위 편집 — ▲ 는 나중에 적용(높은 우선순위), ▼ 는 먼저 적용
+    const bindPriority = (selector: string, delta: number) => {
+        host.querySelectorAll<HTMLButtonElement>(selector).forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const modId = btn.dataset.modId;
+                if (!modId || !modLoader) return;
+                const changed = modLoader.moveModPriority(modId, delta);
+                if (changed) {
+                    showModToast(`🔀 모드 우선순위 변경: ${modId}`, true);
+                    addLog(`🔀 모드 우선순위 변경 [301]: ${modLoader.getPriorityOrder().join(' → ')}`);
+                    syncModScenariosFromLoader();
+                    refreshModManagerPanel();
+                } else {
+                    showModToast('⚠️ 우선순위를 변경하지 못했습니다', false);
+                }
+            });
+        });
+    };
+    bindPriority('.mod-priority-up', 1);
+    bindPriority('.mod-priority-down', -1);
 }
 
 function setupModDragDrop(): void {
@@ -5198,6 +5277,8 @@ function setupModDragDrop(): void {
             void modLoader!.loadModFromFile(String(reader.result)).then(result => {
                 if (result.success) {
                     showModToast(`📦 모드 마운트 성공: ${result.meta.name} v${result.meta.version}`, true);
+                    syncModScenariosFromLoader();
+                    refreshModManagerPanel();
                 } else {
                     showModToast(`❌ 모드 검증 실패: ${result.errors[0] ?? '알 수 없는 오류'}`, false);
                     addLog(`❌ 모드 마운트 실패 [301]: ${result.errors.join(' / ')}`);

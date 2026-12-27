@@ -2624,6 +2624,22 @@ body[data-season="winter"] { --season-accent: #a8c8e8; --season-glow: rgba(168, 
 /* ==================== 리플레이 공유 패널 [312] ==================== */
 #replay-panel { position: fixed; inset: 0; background: rgba(10, 8, 14, .8); display: none; align-items: center; justify-content: center; z-index: 2200; }
 #replay-panel .rm-frame { max-width: 640px; width: 90%; }
+/* [312] 리플레이 소셜 카드 미리보기 */
+.rp-card-box { margin: 10px 0; padding: 10px; border: 1px solid rgba(212, 175, 55, .35); border-radius: 8px; background: rgba(14, 21, 37, .75); }
+.rp-card-summary { font-size: .82rem; color: #e6d9b8; margin-bottom: 6px; }
+.rp-card-preview { display: block; width: 100%; height: auto; border-radius: 6px; }
+/* [191-200] 턴 종료 수치 팝업 — 사기 변동/격파 수치 */
+#turn-end-popup-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1500; overflow: hidden; }
+.turn-popup { position: absolute; display: flex; flex-direction: column; gap: 2px; padding: 4px 10px; border-radius: 8px; background: rgba(10, 14, 24, .82); border: 1px solid rgba(255, 255, 255, .18); animation: turnPopupRise 1.6s ease-out forwards; opacity: 0; }
+.turn-popup-unit { font-size: .72rem; color: #c9d2e3; }
+.turn-popup-value { font-size: .95rem; font-weight: 700; color: #fff; }
+.turn-popup--friendly .turn-popup-value { color: #8fe0ff; }
+.turn-popup--enemy .turn-popup-value { color: #ff9c9c; }
+.turn-popup--morale-down .turn-popup-value { color: #ffb347; }
+.turn-popup--morale-up .turn-popup-value { color: #7dffb0; }
+.turn-popup--routed { border-color: rgba(255, 90, 90, .8); background: rgba(48, 12, 12, .9); }
+@keyframes turnPopupRise { 0% { opacity: 0; transform: translateY(10px) scale(.9); } 12% { opacity: 1; transform: translateY(0) scale(1.04); } 75% { opacity: 1; transform: translateY(-18px) scale(1); } 100% { opacity: 0; transform: translateY(-34px) scale(.96); } }
+@media (prefers-reduced-motion: reduce) { .turn-popup { animation-duration: .01ms; animation-iteration-count: 1; } }
 
 /* ==================== 모드 창작 마당 [309] ==================== */
 #mod-drop-hint { position: fixed; inset: 0; background: rgba(10, 8, 14, .75); display: none; align-items: center; justify-content: center; z-index: 2300; pointer-events: none; }

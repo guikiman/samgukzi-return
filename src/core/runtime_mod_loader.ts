@@ -196,13 +196,32 @@ export interface ModItemDef {
     readonly image?: string;
 }
 
-/** 시나리오 정의 */
+/** 시나리오 이벤트 트리 노드 — 모드 시나리오 전용 조건부 이벤트 [309] */
+export interface ModScenarioEventNode {
+    readonly id: string;
+    readonly title?: string;
+    readonly description?: string;
+    readonly triggerYear?: number;
+    readonly triggerMonth?: number;
+    readonly nextEventId?: string;
+}
+
+/** 지도 배치 항목 — 모드 도시를 지정 좌표(0~1 정규화)에 배치 [309] */
+export interface ModScenarioMapPlacement {
+    readonly cityId: CityID;
+    readonly x: number;
+    readonly y: number;
+}
+
+/** 시나리오 정의 — 완전한 신규 시나리오(지도 배치/세력/이벤트 트리) [309] */
 export interface ModScenarioDef {
     readonly id: string;
     readonly name: string;
+    readonly titleEn?: string;
     readonly description: string;
     readonly year: number;
     readonly month: number;
+    readonly difficulty?: number;
     readonly officers: readonly {
         readonly officerId: OfficerID;
         readonly factionId: FactionID;
@@ -214,6 +233,27 @@ export interface ModScenarioDef {
         readonly cities: readonly CityID[];
         readonly diplomacy?: Record<string, number>;
     }[];
+    /** 지도 배치 — 지정하지 않은 도시는 모드 도시 정의의 x/y를 사용 */
+    readonly map?: readonly ModScenarioMapPlacement[];
+    /** 이벤트 트리 — 시작 후 순차/분기 발동 */
+    readonly events?: readonly ModScenarioEventNode[];
+}
+
+/** [301] 모드 간 중복 ID 충돌 정보 — 우선순위 편집 UI에 표시 */
+export interface ModConflict {
+    readonly kind: 'officer' | 'faction' | 'city';
+    readonly id: string;
+    /** 충돌한 모드 ID 목록 (로드 순서) */
+    readonly modIds: readonly string[];
+    /** 현재 우선순위에서 실제로 적용되는 모드 ID (마지막 로더) */
+    readonly winnerId: string;
+}
+
+/** [309] 모드 시나리오 로더 컨텍스트 — 시나리오 변환 시 모드 정의 참조 */
+export interface ModScenarioBundle {
+    readonly modId: string;
+    readonly scenario: ModScenarioDef;
+    readonly modData: ModData;
 }
 
 /** [309] 모드 언로드 롤백 저널 항목 — 주입 전 상태를 기록해 되돌린다. */
@@ -297,6 +337,27 @@ export class SchemaValidator {
         }
     }
 
+    /** [309] 우선순위 재적용 시 롤백된 모드 ID를 제거하고 현재 스토어 기준으로 다시 채운다. */
+    resetExistingIds(store: IGameStore): void {
+        this.existingOfficerIds.clear();
+        this.existingFactionIds.clear();
+        this.existingCityIds.clear();
+        this.loadExistingIds(store);
+    }
+
+    /** [309] 모드가 주입한 ID를 이후 검증의 참조 대상으로 등록 */
+    addKnownIds(ids: {
+        officers?: readonly string[];
+        factions?: readonly string[];
+        cities?: readonly string[];
+        events?: readonly string[];
+    }): void {
+        for (const id of ids.officers ?? []) this.existingOfficerIds.add(id);
+        for (const id of ids.factions ?? []) this.existingFactionIds.add(id);
+        for (const id of ids.cities ?? []) this.existingCityIds.add(id);
+        for (const id of ids.events ?? []) this.existingEventIds.add(id);
+    }
+
     // ============================================================
     // 메인 검증 루틴
     // ============================================================
@@ -346,6 +407,22 @@ export class SchemaValidator {
         if (data.items) {
             for (let i = 0; i < data.items.length; i++) {
                 errors.push(...this.validateItem(data.items[i], `items[${i}]`));
+            }
+        }
+
+        // 7. 시나리오 검증 [309] — 지도 배치/세력/이벤트 트리 참조 무결성
+        if (data.scenarios) {
+            const localOfficerIds = new Set((data.officers ?? []).map(o => o.id));
+            const localFactionIds = new Set((data.factions ?? []).map(f => f.id));
+            const localCityIds = new Set((data.cities ?? []).map(c => c.id));
+            const seenScenarioIds = new Set<string>();
+            for (let i = 0; i < data.scenarios.length; i++) {
+                const s = data.scenarios[i];
+                if (s.id && seenScenarioIds.has(s.id)) {
+                    errors.push({ path: `scenarios[${i}].id`, message: `Duplicate scenario ID: ${s.id}`, code: 'DUPLICATE_ID', value: s.id });
+                }
+                if (s.id) seenScenarioIds.add(s.id);
+                errors.push(...this.validateScenario(s, `scenarios[${i}]`, localOfficerIds, localFactionIds, localCityIds));
             }
         }
 
@@ -532,6 +609,115 @@ export class SchemaValidator {
 
         return errs;
     }
+
+    /** [309] 시나리오 스키마 검증 — 지도 배치/세력/이벤트 트리 */
+    validateScenario(
+        s: ModScenarioDef,
+        path: string,
+        localOfficerIds: ReadonlySet<string> = new Set(),
+        localFactionIds: ReadonlySet<string> = new Set(),
+        localCityIds: ReadonlySet<string> = new Set(),
+    ): ValidationError[] {
+        const errs: ValidationError[] = [];
+        const hasOfficer = (id: string) => this.existingOfficerIds.has(id) || localOfficerIds.has(id);
+        const hasFaction = (id: string) => this.existingFactionIds.has(id) || localFactionIds.has(id);
+        const hasCity = (id: string) => this.existingCityIds.has(id) || localCityIds.has(id);
+
+        if (!s.id || typeof s.id !== 'string') {
+            errs.push({ path: `${path}.id`, message: 'Missing scenario ID', code: 'MISSING_FIELD', value: s.id });
+        }
+        if (!s.name || typeof s.name !== 'string') {
+            errs.push({ path: `${path}.name`, message: 'Missing scenario name', code: 'MISSING_FIELD' });
+        }
+        if (!s.description || typeof s.description !== 'string') {
+            errs.push({ path: `${path}.description`, message: 'Missing scenario description', code: 'MISSING_FIELD' });
+        }
+        if (typeof s.year !== 'number' || s.year < 100 || s.year > 399) {
+            errs.push({ path: `${path}.year`, message: `Scenario year ${s.year} out of range [100, 399]`, code: 'RANGE_EXCEEDED', value: s.year });
+        }
+        if (typeof s.month !== 'number' || !Number.isInteger(s.month) || s.month < 1 || s.month > 12) {
+            errs.push({ path: `${path}.month`, message: `Scenario month ${s.month} out of range [1, 12]`, code: 'RANGE_EXCEEDED', value: s.month });
+        }
+        if (s.difficulty !== undefined && (typeof s.difficulty !== 'number' || s.difficulty < 1 || s.difficulty > 5)) {
+            errs.push({ path: `${path}.difficulty`, message: `Difficulty ${s.difficulty} out of range [1, 5]`, code: 'RANGE_EXCEEDED', value: s.difficulty });
+        }
+
+        if (!s.factions || s.factions.length === 0) {
+            errs.push({ path: `${path}.factions`, message: 'Scenario must define at least one faction', code: 'MISSING_FIELD' });
+        } else {
+            s.factions.forEach((f, fi) => {
+                if (!f.factionId || !hasFaction(f.factionId)) {
+                    errs.push({ path: `${path}.factions[${fi}].factionId`, message: `Unknown faction ref: ${f.factionId}`, code: 'REFERENCE_INVALID', value: f.factionId });
+                }
+                if (!f.cities || f.cities.length === 0) {
+                    errs.push({ path: `${path}.factions[${fi}].cities`, message: 'Faction must own at least one city', code: 'MISSING_FIELD' });
+                } else {
+                    f.cities.forEach((cid, ci) => {
+                        if (!hasCity(cid)) {
+                            errs.push({ path: `${path}.factions[${fi}].cities[${ci}]`, message: `Unknown city ref: ${cid}`, code: 'REFERENCE_INVALID', value: cid });
+                        }
+                    });
+                }
+                if (f.diplomacy) {
+                    for (const [target, value] of Object.entries(f.diplomacy)) {
+                        if (!Number.isFinite(value) || value < -100 || value > 100) {
+                            errs.push({ path: `${path}.factions[${fi}].diplomacy.${target}`, message: `Diplomacy value ${value} out of range [-100, 100]`, code: 'RANGE_EXCEEDED', value });
+                        }
+                    }
+                }
+            });
+        }
+
+        if (!s.officers || !Array.isArray(s.officers)) {
+            errs.push({ path: `${path}.officers`, message: 'Scenario officers must be an array', code: 'TYPE_MISMATCH' });
+        } else {
+            s.officers.forEach((o, oi) => {
+                if (!o.officerId || !hasOfficer(o.officerId)) {
+                    errs.push({ path: `${path}.officers[${oi}].officerId`, message: `Unknown officer ref: ${o.officerId}`, code: 'REFERENCE_INVALID', value: o.officerId });
+                }
+                if (!o.factionId || !hasFaction(o.factionId)) {
+                    errs.push({ path: `${path}.officers[${oi}].factionId`, message: `Unknown faction ref: ${o.factionId}`, code: 'REFERENCE_INVALID', value: o.factionId });
+                }
+                if (!o.cityId || !hasCity(o.cityId)) {
+                    errs.push({ path: `${path}.officers[${oi}].cityId`, message: `Unknown city ref: ${o.cityId}`, code: 'REFERENCE_INVALID', value: o.cityId });
+                }
+                if (o.rank !== undefined && (typeof o.rank !== 'number' || o.rank < 0 || o.rank > 10)) {
+                    errs.push({ path: `${path}.officers[${oi}].rank`, message: `Rank ${o.rank} out of range [0, 10]`, code: 'RANGE_EXCEEDED', value: o.rank });
+                }
+            });
+        }
+
+        if (s.map) {
+            s.map.forEach((m, mi) => {
+                if (!m.cityId || !hasCity(m.cityId)) {
+                    errs.push({ path: `${path}.map[${mi}].cityId`, message: `Unknown city ref: ${m.cityId}`, code: 'REFERENCE_INVALID', value: m.cityId });
+                }
+                if (!Number.isFinite(m.x) || m.x < 0 || m.x > 1 || !Number.isFinite(m.y) || m.y < 0 || m.y > 1) {
+                    errs.push({ path: `${path}.map[${mi}]`, message: `Map placement out of range [0, 1]: (${m.x}, ${m.y})`, code: 'RANGE_EXCEEDED' });
+                }
+            });
+        }
+
+        if (s.events) {
+            const eventIds = new Set(s.events.map(e => e.id));
+            s.events.forEach((e, ei) => {
+                if (!e.id || typeof e.id !== 'string') {
+                    errs.push({ path: `${path}.events[${ei}].id`, message: 'Missing scenario event ID', code: 'MISSING_FIELD' });
+                }
+                if (e.triggerYear !== undefined && (e.triggerYear < 100 || e.triggerYear > 399)) {
+                    errs.push({ path: `${path}.events[${ei}].triggerYear`, message: `Event year ${e.triggerYear} out of range`, code: 'RANGE_EXCEEDED', value: e.triggerYear });
+                }
+                if (e.triggerMonth !== undefined && (e.triggerMonth < 1 || e.triggerMonth > 12)) {
+                    errs.push({ path: `${path}.events[${ei}].triggerMonth`, message: `Event month ${e.triggerMonth} out of range`, code: 'RANGE_EXCEEDED', value: e.triggerMonth });
+                }
+                if (e.nextEventId && !eventIds.has(e.nextEventId)) {
+                    errs.push({ path: `${path}.events[${ei}].nextEventId`, message: `Unknown next event ref: ${e.nextEventId}`, code: 'REFERENCE_INVALID', value: e.nextEventId });
+                }
+            });
+        }
+
+        return errs;
+    }
 }
 
 // ============================================================
@@ -644,6 +830,10 @@ export class RuntimeModLoader {
     private readonly onModLoad: ((result: ModLoadResult) => void)[] = [];
     /** [309] 모드별 주입 롤백 저널 — unloadMod 시 역순으로 되돌린다. */
     private readonly journals: Map<string, ModRollbackEntry[]> = new Map();
+    /** [301] 우선순위 재적용을 위한 원본 모드 데이터 */
+    private readonly rawMods: Map<string, ModData> = new Map();
+    /** [309] 모드 시나리오 정의 — 언로드 시 함께 제거 */
+    private readonly scenarioBundles: Map<string, ModScenarioBundle[]> = new Map();
 
     constructor(store: IGameStore) {
         this.store = store;
@@ -668,8 +858,6 @@ export class RuntimeModLoader {
      * @returns           로드 결과
      */
     async loadModFromFile(jsonString: string): Promise<ModLoadResult> {
-        const errors: string[] = [];
-        const warnings: string[] = [];
         const stats = {
             officersLoaded: 0,
             factionsLoaded: 0,
@@ -697,6 +885,22 @@ export class RuntimeModLoader {
         // 2. Schema 검증 — 기존 무장/세력/도시와 ID가 겹치면 '업데이트'로 처리하므로
         // 중복 차단은 '신규'로 간주되는 항목에만 적용된다 (isNew=false로 전달하면
         // 기존 엔티티 업데이트 경로를 허용). 업데이트/신규 혼합 모드 지원 [309]
+        return this.loadData(data);
+    }
+
+    /** 파싱된 ModData를 검증·등록·주입한다. [301][309] */
+    private loadData(data: ModData): ModLoadResult {
+        const errors: string[] = [];
+        const warnings: string[] = [];
+        const stats = {
+            officersLoaded: 0,
+            factionsLoaded: 0,
+            citiesLoaded: 0,
+            eventsLoaded: 0,
+            itemsLoaded: 0,
+            scenariosLoaded: 0,
+        };
+
         const validationErrors = this.validator.validate(data, false);
         if (validationErrors.length > 0) {
             return {
@@ -740,6 +944,17 @@ export class RuntimeModLoader {
             };
         }
         this.journals.set(data.meta.id, journal);
+        this.rawMods.set(data.meta.id, data);
+        this.scenarioBundles.set(
+            data.meta.id,
+            (data.scenarios ?? []).map(scenario => ({ modId: data.meta.id, scenario, modData: data })),
+        );
+        this.validator.addKnownIds({
+            officers: (data.officers ?? []).map(o => o.id),
+            factions: (data.factions ?? []).map(f => f.id),
+            cities: (data.cities ?? []).map(c => c.id),
+            events: (data.events ?? []).map(e => e.id),
+        });
 
         const result: ModLoadResult = {
             meta: data.meta,
@@ -954,6 +1169,11 @@ export class RuntimeModLoader {
             // (story_event_compiler.ts의 registerEvent() 사용)
             stats.eventsLoaded = data.events.length;
         }
+
+        // 4e. 시나리오 정의 주입 [309] — 완전한 신규 시나리오 스키마
+        if (data.scenarios) {
+            stats.scenariosLoaded = data.scenarios.length;
+        }
     }
 
     // ============================================================
@@ -976,7 +1196,130 @@ export class RuntimeModLoader {
             this.rollbackEntries(journal);
             this.journals.delete(modId);
         }
+        this.rawMods.delete(modId);
+        this.scenarioBundles.delete(modId);
         return unregistered || journal !== undefined;
+    }
+
+    // ============================================================
+    // [301] 모드 충돌 해결 — 중복 ID 우선순위 편집
+    // ============================================================
+
+    /** 현재 우선순위 순서 (낮을수록 먼저 로드, 뒤에 로드된 모드가 덮어쓴다) */
+    getPriorityOrder(): string[] {
+        return [...this.registry.loadedModIds];
+    }
+
+    /** 중복 ID를 가진 모드 충돌 목록. winnerId가 현재 실제 적용 모드다. */
+    getConflicts(): ModConflict[] {
+        const order = this.registry.loadedModIds;
+        const owners = new Map<string, { kind: ModConflict['kind']; id: string; modIds: string[] }>();
+        for (const modId of order) {
+            const data = this.rawMods.get(modId);
+            if (!data) continue;
+            const record = (kind: ModConflict['kind'], ids: readonly string[] | undefined) => {
+                for (const id of ids ?? []) {
+                    const key = `${kind}:${id}`;
+                    const entry = owners.get(key) ?? { kind, id, modIds: [] };
+                    if (!entry.modIds.includes(modId)) entry.modIds.push(modId);
+                    owners.set(key, entry);
+                }
+            };
+            record('officer', data.officers?.map(o => o.id));
+            record('faction', data.factions?.map(f => f.id));
+            record('city', data.cities?.map(c => c.id));
+        }
+        const conflicts: ModConflict[] = [];
+        for (const entry of owners.values()) {
+            if (entry.modIds.length < 2) continue;
+            conflicts.push({
+                kind: entry.kind,
+                id: entry.id,
+                modIds: [...entry.modIds],
+                winnerId: entry.modIds[entry.modIds.length - 1],
+            });
+        }
+        return conflicts.sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+    }
+
+    /**
+     * 모드 우선순위 순서를 바꾸고 전체 모드를 역순 롤백 후 새 순서로 재주입한다. [301]
+     * 순서가 바뀌지 않거나 ID 집합이 다르면 false.
+     */
+    setModPriorityOrder(orderedIds: readonly string[]): boolean {
+        const current = [...this.registry.loadedModIds];
+        if (orderedIds.length !== current.length) return false;
+        const unique = new Set(orderedIds);
+        if (unique.size !== current.length) return false;
+        if (orderedIds.some(id => !this.rawMods.has(id))) return false;
+        if (orderedIds.every((id, i) => id === current[i])) return true;
+
+        const snapshot = new Map<string, ModData>();
+        for (const id of current) {
+            const data = this.rawMods.get(id);
+            if (data) snapshot.set(id, data);
+        }
+
+        const rollbackAll = (): void => {
+            for (let i = this.registry.loadedModIds.length - 1; i >= 0; i--) {
+                const id = this.registry.loadedModIds[i];
+                const journal = this.journals.get(id);
+                if (journal) this.rollbackEntries(journal);
+                this.registry.unregister(id);
+                this.journals.delete(id);
+                this.rawMods.delete(id);
+                this.scenarioBundles.delete(id);
+            }
+            this.validator.resetExistingIds(this.store);
+        };
+        const applyOrder = (ids: readonly string[]): boolean => {
+            let ok = true;
+            for (const id of ids) {
+                const data = snapshot.get(id);
+                if (!data) { ok = false; continue; }
+                const res = this.loadData(data);
+                if (!res.success) ok = false;
+            }
+            return ok;
+        };
+
+        rollbackAll();
+        if (applyOrder(orderedIds)) return true;
+
+        // 실패 시 원래 순서로 복구한다.
+        rollbackAll();
+        applyOrder(current);
+        return false;
+    }
+
+    /** 모드를 한 칸 위/아래로 이동한다. delta=-1 이면 우선순위 상승(나중에 로드). */
+    moveModPriority(modId: string, delta: number): boolean {
+        const order = [...this.registry.loadedModIds];
+        const idx = order.indexOf(modId);
+        if (idx < 0) return false;
+        const target = Math.max(0, Math.min(order.length - 1, idx + delta));
+        if (target === idx) return false;
+        order.splice(idx, 1);
+        order.splice(target, 0, modId);
+        return this.setModPriorityOrder(order);
+    }
+
+    /** 로드된 모드 시나리오 정의 [309] */
+    getLoadedScenarios(): ModScenarioDef[] {
+        const out: ModScenarioDef[] = [];
+        for (const id of this.registry.loadedModIds) {
+            for (const bundle of this.scenarioBundles.get(id) ?? []) out.push(bundle.scenario);
+        }
+        return out;
+    }
+
+    /** 시나리오 변환에 필요한 모드 정의 컨텍스트 [309] */
+    getLoadedScenarioBundles(): ModScenarioBundle[] {
+        const out: ModScenarioBundle[] = [];
+        for (const id of this.registry.loadedModIds) {
+            out.push(...(this.scenarioBundles.get(id) ?? []));
+        }
+        return out;
     }
 
     /** 저널을 역순으로 되돌린다. */

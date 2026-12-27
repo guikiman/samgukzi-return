@@ -3,6 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="삼국지리턴 — 1,000명 무장의 인연과 야망이 얽히는 웹 전략 시뮬레이션. 전투 리플레이를 공유하고 관전하세요.">
+<!-- [312] 리플레이 공유 링크 소셜 카드 기본 메타 — 실제 전투 요약은 main.ts 가 동적으로 갱신 -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="三國志리턴">
+<meta property="og:title" content="三國志리턴 — 전투 리플레이">
+<meta property="og:description" content="압축된 전투 리플레이 링크를 열면 헥스 전장에서 전투가 자동 재생됩니다.">
+<meta property="og:image" content="data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%221200%22%20height%3D%22630%22%3E%3Crect%20width%3D%221200%22%20height%3D%22630%22%20fill%3D%22%230e1525%22%2F%3E%3Ctext%20x%3D%2280%22%20y%3D%22320%22%20font-size%3D%2252%22%20fill%3D%22%23d4af37%22%3E%E4%B8%89%E5%9C%8B%E5%BF%97%EB%A6%AC%ED%84%B4%20Battle%20Replay%3C%2Ftext%3E%3C%2Fsvg%3E">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="三國志리턴 — 전투 리플레이">
+<meta name="twitter:description" content="압축된 전투 리플레이 링크를 열면 헥스 전장에서 전투가 자동 재생됩니다.">
 <title>三國志리턴</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%23e94560'/><text x='32' y='46' font-size='38' text-anchor='middle' fill='white' font-family='serif'>%E4%B8%89</text></svg>">
 <!-- 대화창 명조체 — 레퍼런스(고전 삼국지 대사창) 느낌. 오프라인이면 바탕/serif 로 폴백된다. -->
@@ -49,6 +59,8 @@
         <!-- [2026-10-04] 이동 모드 안내 — 성문에서 "다른 도시 방문"을 고르면 지도가 뜨고
              이 토스트가 취소 경로를 제공한다. ESC 로도 취소할 수 있다. -->
         <div id="travel-hint" class="travel-hint" role="status" aria-live="polite" hidden></div>
+        <!-- [191-200] 턴 종료 수치 팝업 레이어 — 사기 변동/격파 수치 애니메이션 -->
+        <div id="turn-end-popup-layer" aria-live="polite" aria-atomic="false"></div>
         <!-- [312][461-480] 전투 리플레이 속도: 네이티브 radio로 키보드·터치 접근 제공 -->
         <fieldset id="replay-speed-controls" class="replay-speed-controls" hidden aria-describedby="replay-speed-help">
             <legend>🎬 재생 속도</legend>
@@ -607,8 +619,14 @@
         </div>
         <p class="rm-description">전투 기록을 100kB 이하의 압축 URL로 내보내어 공유할 수 있습니다. URL을 열면 전투가 재생됩니다.</p>
         <div id="rp-content" class="rm-result" style="display:block;white-space:pre-wrap;word-break:break-all;max-height:200px;overflow-y:auto;"></div>
+        <!-- [312] 전투 스코어 소셜 카드 미리보기 -->
+        <div id="rp-card-box" class="rp-card-box">
+            <div id="rp-card-summary" class="rp-card-summary">리플레이를 내보내면 전투 스코어 요약 카드가 생성됩니다.</div>
+            <img id="rp-card-preview" class="rp-card-preview" alt="전투 스코어 요약 소셜 카드" style="display:none;">
+        </div>
         <div class="rm-footer">
             <button id="rp-copy" class="title-btn small">URL 복사</button>
+            <button id="rp-copy-card" class="title-btn small">소셜 카드 요약 복사</button>
             <button id="rp-close" class="title-btn small">닫기</button>
         </div>
     </div>
