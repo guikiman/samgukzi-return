@@ -131,7 +131,7 @@ import { getLeaderReputationVisual, getOfficerReputationVisual } from './core/re
 import { EventFeedbackEffects, type FeedbackKind } from './core/event_feedback_effects.js';
 import { ChronicleManager } from './core/chronicle_system.js';
 import { resolveCityClimateRegion } from './core/monthly_report.js';
-import { computeVagrantStrength } from './core/vagrant_monthly_actions.js';
+import { computeVagrantStrength, getRaidCommandCostForStore } from './core/vagrant_monthly_actions.js';
 import { DIFFICULTY_MULTIPLIERS } from './core/difficulty_balance_system.js';
 // [2026-10-03 제거] 튜토리얼·온보딩 안내를 완전 삭제했다(사용자 요청).
 //   없어진 것: 첫 플레이 자동 안내, 「❓ 도움말」버튼(H), 안내 패널, 스포트라이트.
@@ -3624,6 +3624,7 @@ function openCityRaidDialogue(city: import('./core/types.js').City): void {
         return;
     }
     const pts = engine.strategicCommand.getStrategyPoints();
+    const raidCost = getRaidCommandCostForStore(store);
     const strength = (() => { try { return computeVagrantStrength(store, gs.playerFactionId!); } catch { return 0; } })();
     const targets = store.getAllCities()
         .filter(c => c.ownerId !== gs.playerFactionId)
@@ -3631,15 +3632,18 @@ function openCityRaidDialogue(city: import('./core/types.js').City): void {
         .slice(0, 5);
     openDialogue({ index: 0, pages: [{
         title: '復起 —  방랑군 습격',
-        subtitle: `전략 포인트 ${pts} · 약략 30 소모`,
+        subtitle: `전략 포인트 ${pts} · 약략 ${raidCost} 소모`,
         speaker: '문서관', placeMark: '📜',
-        text: targets.length === 0 ? '약탈할 도시가 없다.' : '약탈할 도시를 고르시오. 약략은 전략 포인트 30 을 쓴다.',
+        text: targets.length === 0 ? '약탈할 도시가 없다.' : `약탈할 도시를 고르시오. 약략은 전략 포인트 ${raidCost} 을 쓴다.`,
         choices: targets.map(c => {
-            const reachable = pts >= 30 && strength >= c.defense * 10;
+            const hasPoints = pts >= raidCost;
+            const hasStrength = strength >= c.defense * 10;
+            const reachable = hasPoints && hasStrength;
+            const reason = !hasPoints ? `전략 포인트 부족 (필요 ${raidCost})` : '병력 부족';
             return {
                 id: `raid:${c.id}`,
                 label: `${c.name} · 방어 ${c.defense}`,
-                description: reachable ? '약탈 가능' : '약략 불가 — 병력 부족',
+                description: reachable ? '약탈 가능' : `약략 불가 — ${reason}`,
                 disabled: !reachable,
                 onSelect: () => {
                     const outcome = engine.playerRaidCity(c.id);
@@ -5127,6 +5131,10 @@ btnReport.addEventListener('click', () => {
 // ============================================================
 
 const slotManager = new SaveSlotManager();
+// [E43] IndexedDB 에만 있는 큰 세이브를 메모리 폴백으로 적재
+void slotManager.hydrateFromIndexedDB().then((hydrated) => {
+    if (hydrated.length > 0) renderSaveSlots();
+}).catch(() => {});
 const saveSlotsPanel = document.getElementById('save-slots-panel')!;
 const saveSlotList = document.getElementById('ss-slot-list')!;
 
@@ -6238,6 +6246,20 @@ const titleScreen = new TitleScreen({
 });
 titleScreen.setHasSave(hasAnySave);
 titleScreen.show();
+
+// [E43] IndexedDB 세이브 마이그레이션 — 기존 localStorage 슬롯을 IndexedDB 로 복사하고
+// IndexedDB 전용(큰) 세이브가 있으면 이어하기 버튼을 노출한다.
+void titleSlotManager.migrateToIndexedDB().then((mig) => {
+    const migratedCount = mig.migrated.length + (mig.migratedLegacy ? 1 : 0);
+    if (migratedCount > 0) {
+        addLog(`💾 IndexedDB 세이브 마이그레이션 ${migratedCount}건 완료 [E43]`);
+    }
+    if (mig.hydrated.length > 0 || (titleSlotManager.hasAnySave() && !hasAnySave)) {
+        titleScreen.setHasSave(true);
+    }
+}).catch(() => {
+    // IndexedDB 미지원(시크릿 모드 등)이어도 localStorage 세이브는 그대로 동작한다.
+});
 
 // 시나리오를 미리 적재한다. '신규 장수 생성'은 시나리오 화면을 거치지 않고
 // 곧바로 월드를 만들므로, 타이틀에서 첫 클릭이 빈 배열을 받으면 죽는다.

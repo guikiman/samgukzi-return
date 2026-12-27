@@ -46,7 +46,7 @@ import type { WeatherType } from './intelligence_narrative_climate.js';
 import { LifeSimulator } from './life_simulator.js';
 import { MetaManager, LegacyManager, MetaDataManager } from './meta_systems.js';
 import { IntelligenceManager, NarrativeManager, ClimateManager } from './intelligence_narrative_climate.js';
-import { processVagrantMonthlyActions, resolvePlayerRaid } from './vagrant_monthly_actions.js';
+import { processVagrantMonthlyActions, resolvePlayerRaid, getRaidCommandCostForStore } from './vagrant_monthly_actions.js';
 // Python event_engine.py TS 포팅 [300] — 연의전 이벤트 체인 큐 + 조건 평가기
 import { EventEngine, EventChainQueueManager, WarlordConditionEvaluator, type EvaluationContext } from './event_chain_engine.js';
 import { HistoricalEventSystem } from './historical_event_system.js';
@@ -1832,7 +1832,7 @@ export class GameEngine {
     }
 
     /**
-     * 플레이어 도시 습격 커맨드 [83] — 전략 포인트 30 소비 후 습격 판정.
+     * 플레이어 도시 습격 커맨드 [83] — 난이도별 전략 포인트를 소비 후 습격 판정.
      * 플레이어 세력이 방랑군일 때만 가능. 성공 시 FACTION_REVIVED 이벤트.
      */
     playerRaidCity(targetCityId: CityID): { success: boolean; message: string } {
@@ -1841,8 +1841,9 @@ export class GameEngine {
         const faction = pf ? this.store.getFaction(pf) : null;
         if (!faction) return { success: false, message: '세력을 찾을 수 없습니다.' };
         if (!faction.isVagrant) return { success: false, message: '습격은 방랑군 상태에서만 가능합니다.' };
-        if (!this.strategicCommand.orderRaid()) {
-            return { success: false, message: `전략 포인트가 부족합니다 (필요 30, 현재 ${this.strategicCommand.getStrategyPoints()}).` };
+        const raidCost = getRaidCommandCostForStore(this.store);
+        if (!this.strategicCommand.orderRaid(raidCost)) {
+            return { success: false, message: `전략 포인트가 부족합니다 (필요 ${raidCost}, 현재 ${this.strategicCommand.getStrategyPoints()}).` };
         }
         const outcome = resolvePlayerRaid(this.store, pf!, targetCityId);
         this.emitEvent({

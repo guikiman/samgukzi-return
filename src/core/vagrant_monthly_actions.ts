@@ -19,6 +19,7 @@ import type { OfficerID } from './types.js';
 import { clearVagrantOnCityGain } from './vagrant_revival_system.js';
 import { processBattleSpoils } from './battle_spoils_system.js';
 import { performRevivalCeremony } from './vagrant_revival_system.js';
+import { getDifficulty } from './difficulty_balance_system.js';
 
 /**
  * 습격 실패 피로 — 세력별 잔여 금지 개월 수 [83]
@@ -166,8 +167,27 @@ export function processVagrantMonthlyActions(store: GameStore): VagrantRaidResul
 // [83] 플레이어 지시 도시 습격 — 전략 포인트 소비 커맨드
 // ============================================================
 
-/** 습격 커맨드 소비 전략 포인트 */
+/** 습격 커맨드 소비 전략 포인트 (표준 난이도 3 기준) [83] */
 export const RAID_COMMAND_COST = 30;
+
+/**
+ * [83] 난이도별 습격 전략 포인트 소비량 — 인덱스 = difficulty - 1 (1~5)
+ * 쉬움: 저렴하게 재기 지원, 지옥: 재기 비용 상승으로 압박 강화.
+ */
+export const RAID_COMMAND_COSTS: readonly number[] = [20, 25, 30, 40, 50];
+
+/** [83] 난이도(1~5)별 습격 커맨드 비용. 미지정/잘못된 값은 표준(30). */
+export function getRaidCommandCost(difficulty?: number): number {
+    const d = typeof difficulty === 'number' && Number.isFinite(difficulty)
+        ? Math.min(5, Math.max(1, Math.round(difficulty)))
+        : 3;
+    return RAID_COMMAND_COSTS[d - 1];
+}
+
+/** [83] 스토어의 현재 시나리오 난이도에 맞는 습격 커맨드 비용 */
+export function getRaidCommandCostForStore(store: GameStore): number {
+    return getRaidCommandCost(getDifficulty(store));
+}
 
 export interface PlayerRaidOutcome {
     success: boolean;

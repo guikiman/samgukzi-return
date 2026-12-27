@@ -15,6 +15,7 @@ import {
     HexCoord, Weather, RelationType, OfficerID,
     Officer, RelationshipEdge,
 } from './types.js';
+import { getUnitTypeMatchup } from './unit_affinity_table.js';
 
 // ============================================================
 // 전투 도메인 타입 정의
@@ -356,24 +357,11 @@ export class BattleCalculationsEngine {
     // 병과 상성 계산 (가위바위보)
     // ============================================================
     /**
-     * 병과 상성:
-     * - 보병(INFANTRY) → 기병(CAVALRY): 1.5배 (창병이 기병에 강함)
-     * - 기병(CAVALRY) → 궁병(ARCHER): 1.5배 (기병이 궁병에 강함)
-     * - 궁병(ARCHER) → 보병(INFANTRY): 1.5배 (궁병이 보병에 강함)
-     * - 같은 병과: 1.0배
-     * - 공성병(SIEGE): 모든 보병/기병에 0.8배, 궁병에 1.2배
+     * 병과 상성 [131-145] — `unit_affinity_table.ts` 단일 기준표를 사용한다.
+     * 보병(창병) > 기병 > 궁병 > 보병 순환(1.5 / 0.75), 공성병은 별도 예외.
      */
-    private calculateTypeMatchup(attackerType: UnitType, defenderType: UnitType): number {
-        if (attackerType === defenderType) return 1.0;
-
-        const matchupTable: Record<UnitType, Record<UnitType, number>> = {
-            INFANTRY: { CAVALRY: 1.5, ARCHER: 0.75, INFANTRY: 1.0, SIEGE: 0.8 },
-            CAVALRY: { ARCHER: 1.5, INFANTRY: 0.75, CAVALRY: 1.0, SIEGE: 0.8 },
-            ARCHER: { INFANTRY: 1.5, CAVALRY: 0.75, ARCHER: 1.0, SIEGE: 1.2 },
-            SIEGE: { INFANTRY: 0.8, CAVALRY: 0.8, ARCHER: 0.8, SIEGE: 1.0 },
-        };
-
-        return matchupTable[attackerType]?.[defenderType] ?? 1.0;
+    calculateTypeMatchup(attackerType: UnitType, defenderType: UnitType): number {
+        return getUnitTypeMatchup(attackerType, defenderType);
     }
 
     // ============================================================
