@@ -17,7 +17,8 @@ import { GamePhase } from '../src/core/types.js';
 import { buildWorld } from '../src/core/scenario_system.js';
 import scenarioIndex from '../src/data/scenarios/index.json';
 
-const SCENARIOS = (scenarioIndex as Array<{ id: string; title_kr: string }>).slice(0, 6);
+// 08(전장태세)은 무장 337명 특전 시나리오라 제외한다.
+const SCENARIOS = (scenarioIndex as Array<{ id: string; title_kr: string }>).filter(s => s.id !== '08');
 
 describe('12개월 단일 세력 플레이 [106-114]', () => {
     for (const scenario of SCENARIOS) {

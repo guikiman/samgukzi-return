@@ -5,9 +5,10 @@ import { buildWorld } from '../src/core/scenario_system.js';
 import { GamePhase } from '../src/core/types.js';
 import scenarioIndex from '../src/data/scenarios/index.json';
 
-// [106-114] E2E 시나리오 전수 순회 — 6개 시나리오 × 대표 세력 자동 플레이 검증.
+// [106-114] E2E 시나리오 전수 순회 — 시나리오별 대표 세력 자동 플레이 검증.
 // 각 시나리오의 첫 세력(대표 세력)으로 3턴 자동 진행해 크래시/상태 무결성을 확인한다.
-const SCENARIOS = (scenarioIndex as Array<{ id: string; title_kr: string }>).slice(0, 6);
+// 08(전장태세)은 무장 337명 특전 시나리오라 제외한다.
+const SCENARIOS = (scenarioIndex as Array<{ id: string; title_kr: string }>).filter(s => s.id !== '08');
 
 describe('E2E 시나리오 전수 순회 [106-114]', () => {
     for (const scenario of SCENARIOS) {

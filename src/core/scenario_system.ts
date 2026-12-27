@@ -995,6 +995,11 @@ const SCENARIO_ROSTERS: Record<string, string[]> = {
     // 05 유장 (익주) — 추가 세력은 SCENARIO_EXTRA_FACTIONS 참조
     '05:3': ['liu_zhang', 'fa_zheng', 'zhang_song'],
 
+    // 09 이릉 대전 (222년)
+    '09:0': ['cao_pi', 'sima_yi', 'cao_ren', 'zhang_he', 'xu_huang', 'sima_zhao', 'xu_chu'], // 위 (낙양)
+    '09:1': ['liu_bei', 'zhuge_liang', 'zhao_yun', 'ma_chao', 'wei_yan', 'fa_zheng', 'huang_zhong'], // 촉 (청두)
+    '09:2': ['sun_quan', 'lu_xun', 'gan_ning', 'zhou_tai', 'lu_meng', 'cheng_pu_esc', 'han_dang_esc'], // 오 (건업)
+
     // [08] 전장태세 — 네임드 무장 전원 동시 등장. 역사적 시기와 무관하게 모든 무장이
     // 살아 있다. 세력별로 고르게 나눠 준다(한 세력에 몰리면 도시당 수백 명).
     '08:0': ['off_0521', 'off_0147', 'off_0551', 'off_0703', 'off_0124', 'off_1000', 'off_0952', 'off_0659', 'off_0035', 'off_0826', 'off_1001', 'off_1041', 'off_1081', 'off_0114', 'off_0607', 'off_0247', 'off_1021', 'off_1061', 'off_0618', 'off_0671', 'off_0231', 'off_0092', 'off_0166', 'off_0271', 'off_0535', 'off_0464', 'off_0402', 'off_0387', 'off_0664', 'off_0266', 'off_0771', 'off_0830', 'off_0159', 'off_0985', 'off_0956', 'off_0393', 'off_0325'],

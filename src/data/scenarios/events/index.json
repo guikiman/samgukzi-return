@@ -1329,6 +1329,82 @@
           }
         }
       ]
+    },
+    {
+      "scenarioId": "09",
+      "chainId": "chain_09_yiling",
+      "chainName": "이릉 대전 — 세 번의 불길",
+      "nodes": [
+        {
+          "eventId": "ev_09_yiling_march",
+          "eventName": "이릉 출정",
+          "priority": 10,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 222,
+              "maxValue": 222
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "liu_bei"
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "유비: 관우의 원수를 갚지 못하면 천하에 설 자리가 없다.",
+              "조운: 폐하, 오는 아직 수비가 굳건합니다."
+            ]
+          }
+        },
+        {
+          "eventId": "ev_09_forest_fire",
+          "eventName": "이릉의 화공",
+          "priority": 9,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 222,
+              "maxValue": 222
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "lu_xun"
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "육손: 촉군의 진영이 숲에 이어져 있다.",
+              "장수: 바람이 불자 불길이 순식간에 번졌다."
+            ]
+          }
+        },
+        {
+          "eventId": "ev_09_baidicheng",
+          "eventName": "백제성의 탁고",
+          "priority": 8,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 223,
+              "maxValue": 226
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "liu_bei"
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "유비: 승상의 재주는 조비보다 열 배는 낫소.",
+              "제갈량: 신이 한을 위해 목숨을 다하겠습니다."
+            ]
+          }
+        }
+      ]
     }
   ]
 }

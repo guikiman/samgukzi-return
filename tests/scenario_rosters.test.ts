@@ -122,6 +122,8 @@ describe('SCENARIO_ROSTERS 기반 월드 빌드', () => {
             '06': { cities: 46, factions: 3 },
             // [08] 전장태세 — 지도 57개 도시 전부(9 수도 + 48 이차), 세력 9개.
             '08': { cities: 57, factions: 9 },
+            // [09] 이릉 대전 — 수도 3개(낙양/청두/건업) + 2차도시 42개, 세력 3개.
+            '09': { cities: 45, factions: 3 },
         };
         for (const scenario of scenarioIndex as ScenarioData[]) {
             if (scenario.id === '07') continue;
