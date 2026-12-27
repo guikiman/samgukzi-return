@@ -195,6 +195,9 @@ async function main() {
     const chrome = spawn(chromePath, [
         '--headless=new', `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${userData}`, '--no-first-run', '--disable-gpu',
+        // WebGL2 헥사 벤치마크는 GPU 가 없으면 SwiftShader(소프트웨어) 로 돈다.
+        // Chrome 128+ 는 자동 폴백을 막으므로 CI(headless, GPU 없음)에서 명시 플래그가 필요하다.
+        '--enable-unsafe-swiftshader',
         '--disable-features=HttpsUpgrades', '--window-size=1600,1000', 'about:blank',
     ], { stdio: 'ignore' });
 
