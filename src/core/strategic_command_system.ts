@@ -12,6 +12,7 @@
  */
 
 import type { OfficerID, FactionID, CityID } from './types.js';
+import { RAID_COMMAND_COST } from './vagrant_monthly_actions.js';
 
 // ============================================================
 // 1. 열거형 및 데이터 모델
@@ -66,8 +67,6 @@ export class StrategicCommandManager {
     private static readonly POINTS_REGEN_PER_TURN = 20;
     private static readonly CAMPAIGN_COST = 20;
     private static readonly TRANSPORT_COST = 10;
-    /** 도시 습격 커맨드 비용 [83] */
-    private static readonly RAID_COST = 30;
 
     private delegationPolicies: Map<OfficerID, StrategicPolicy> = new Map();
     private activeCampaigns: CampaignOrder[] = [];
@@ -161,12 +160,14 @@ export class StrategicCommandManager {
     }
 
     /**
-     * 도시 습격 명령 — [83] 플레이어 방랑군 재기 커맨드 (전략 포인트 30 소비)
+     * 도시 습격 명령 — [83] 플레이어 방랑군 재기 커맨드
      * 판정 자체는 vagrant_monthly_actions.resolvePlayerRaid가 수행하며,
      * 여기서는 전략 포인트 가용 여부만 확인한다.
+     * @param cost 난이도별 소비량 (미지정 시 표준 30)
      */
-    orderRaid(): boolean {
-        return this.consumePoints(StrategicCommandManager.RAID_COST);
+    orderRaid(cost: number = RAID_COMMAND_COST): boolean {
+        const safeCost = Number.isFinite(cost) ? Math.max(0, Math.round(cost)) : RAID_COMMAND_COST;
+        return this.consumePoints(safeCost);
     }
 
     /** [83] 방랑군 해산 — 군단 전체 해체 */

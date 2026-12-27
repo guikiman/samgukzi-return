@@ -68,6 +68,12 @@ describe('연의전 체인 데이터 [300][106-114]', () => {
             'ev_05_zhugeliang', 'ev_05_chibi', 'ev_05_nanman_surrender',
             'ev_05_kongcheng', 'ev_05_yiling',
             'ev_07_gaopingling', 'ev_07_lebusishu',
+            'ev_01_guangzong', 'ev_01_he_jin_fall',
+            'ev_03_sun_ce_jade', 'ev_03_shen_town', 'ev_03_wancheng_siege',
+            'ev_06_jiang_wei_expedition', 'ev_06_dongxing',
+            'ev_07_jiange_surrender', 'ev_07_wu_fall',
+            'ev_08_three_edicts', 'ev_08_contested_throne',
+            'ev_09_yiling_march', 'ev_09_forest_fire', 'ev_09_baidicheng',
         ]);
         for (const { node } of ALL) {
             if (!NEW_IDS.has(node.eventId)) continue;
@@ -97,7 +103,7 @@ describe('연의전 체인 데이터 [300][106-114]', () => {
 
     it('연도 조건은 해당 시나리오 시작연도 이내에 걸려 있다', () => {
         const START: Record<string, number> = {
-            '01': 184, '02': 190, '03': 194, '04': 200, '05': 207, '07': 220,
+            '01': 184, '02': 190, '03': 194, '04': 200, '05': 207, '07': 220, '09': 222,
         };
         for (const { chain, node } of ALL) {
             const start = START[chain.scenarioId];

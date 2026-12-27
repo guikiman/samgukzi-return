@@ -2624,11 +2624,49 @@ body[data-season="winter"] { --season-accent: #a8c8e8; --season-glow: rgba(168, 
 /* ==================== 리플레이 공유 패널 [312] ==================== */
 #replay-panel { position: fixed; inset: 0; background: rgba(10, 8, 14, .8); display: none; align-items: center; justify-content: center; z-index: 2200; }
 #replay-panel .rm-frame { max-width: 640px; width: 90%; }
+/* [312] 리플레이 소셜 카드 미리보기 */
+.rp-card-box { margin: 10px 0; padding: 10px; border: 1px solid rgba(212, 175, 55, .35); border-radius: 8px; background: rgba(14, 21, 37, .75); }
+.rp-card-summary { font-size: .82rem; color: #e6d9b8; margin-bottom: 6px; }
+.rp-card-preview { display: block; width: 100%; height: auto; border-radius: 6px; }
+/* [191-200] 턴 종료 수치 팝업 — 사기 변동/격파 수치 */
+#turn-end-popup-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1500; overflow: hidden; }
+.turn-popup { position: absolute; display: flex; flex-direction: column; gap: 2px; padding: 4px 10px; border-radius: 8px; background: rgba(10, 14, 24, .82); border: 1px solid rgba(255, 255, 255, .18); animation: turnPopupRise 1.6s ease-out forwards; opacity: 0; }
+.turn-popup-unit { font-size: .72rem; color: #c9d2e3; }
+.turn-popup-value { font-size: .95rem; font-weight: 700; color: #fff; }
+.turn-popup--friendly .turn-popup-value { color: #8fe0ff; }
+.turn-popup--enemy .turn-popup-value { color: #ff9c9c; }
+.turn-popup--morale-down .turn-popup-value { color: #ffb347; }
+.turn-popup--morale-up .turn-popup-value { color: #7dffb0; }
+.turn-popup--routed { border-color: rgba(255, 90, 90, .8); background: rgba(48, 12, 12, .9); }
+@keyframes turnPopupRise { 0% { opacity: 0; transform: translateY(10px) scale(.9); } 12% { opacity: 1; transform: translateY(0) scale(1.04); } 75% { opacity: 1; transform: translateY(-18px) scale(1); } 100% { opacity: 0; transform: translateY(-34px) scale(.96); } }
+@media (prefers-reduced-motion: reduce) { .turn-popup { animation-duration: .01ms; animation-iteration-count: 1; } }
 
 /* ==================== 모드 창작 마당 [309] ==================== */
 #mod-drop-hint { position: fixed; inset: 0; background: rgba(10, 8, 14, .75); display: none; align-items: center; justify-content: center; z-index: 2300; pointer-events: none; }
 .md-hint-frame { border: 2px dashed #d4af37; border-radius: 12px; padding: 32px 56px; font-size: 1.1rem; color: #f0e6c8; background: rgba(30, 24, 16, .92); box-shadow: 0 0 40px rgba(212,175,55,.3); }
 #mod-result-toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); padding: 10px 20px; border-radius: 8px; color: #fff; font-size: .82rem; z-index: 2400; box-shadow: 0 4px 16px rgba(0,0,0,.5); max-width: 80%; word-break: break-all; }
+
+/* [309] 모드 관리 섹션 — 화면 설정 패널 안 목록/제거 */
+.mod-manager { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(212,175,55,.25); }
+.mod-manager-title { display: flex; align-items: center; gap: 6px; }
+.mod-count { font-size: .62rem; padding: 1px 6px; border-radius: 8px; background: rgba(212,175,55,.18); color: #f0e6c8; }
+.mod-empty { margin-top: 6px; }
+.mod-list { display: grid; gap: 6px; margin-top: 8px; }
+.mod-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border: 1px solid rgba(212,175,55,.22); border-radius: 5px; background: rgba(0,0,0,.22); }
+.mod-info { min-width: 0; flex: 1; }
+.mod-name-row { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.mod-name { color: #f0e6c8; font-size: .78rem; }
+.mod-version { color: #d4af37; font-size: .66rem; }
+.mod-meta { color: #9a917f; font-size: .62rem; margin-top: 1px; word-break: break-all; }
+.mod-desc { color: #b8b0a0; font-size: .64rem; margin-top: 2px; word-break: break-word; }
+.mod-remove-btn { flex: 0 0 auto; min-height: 28px; padding: 3px 10px; border: 1px solid rgba(220,90,90,.55); border-radius: 4px; background: rgba(90,30,30,.55); color: #ffd7d7; font-size: .66rem; cursor: pointer; }
+.mod-remove-btn:hover, .mod-remove-btn:focus-visible { background: rgba(140,40,40,.75); border-color: #ff8f8f; outline: none; }
+
+/* ==================== PWA 새 버전 알림 [E43] ==================== */
+#sw-update-banner { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 8px; background: rgba(24, 34, 48, .96); border: 1px solid rgba(120, 180, 240, .55); color: #e8f1ff; font-size: .8rem; z-index: 2500; box-shadow: 0 6px 22px rgba(0, 0, 0, .55); max-width: 92vw; }
+.sw-update-text { white-space: nowrap; }
+.sw-update-dismiss { border: none; background: transparent; color: #b8c8dc; font-size: .8rem; cursor: pointer; padding: 2px 4px; }
+.sw-update-dismiss:hover, .sw-update-dismiss:focus-visible { color: #fff; outline: 1px solid rgba(120,180,240,.6); }
 
 /* ==================== 타이틀 리플레이 가져오기 [312] ==================== */
 .flow-replay-import { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; padding: 10px; background: rgba(212,175,55,.05); border: 1px solid rgba(212,175,55,.2); border-radius: 8px; }

@@ -50,6 +50,15 @@ export interface ScenarioCityData {
     profile?: ScenarioCityProfile;
 }
 
+export interface ScenarioEventTreeNode {
+    id: string;
+    title?: string;
+    description?: string;
+    triggerYear?: number;
+    triggerMonth?: number;
+    nextEventId?: string;
+}
+
 export interface ScenarioData {
     id: string;
     title_kr: string;
@@ -60,6 +69,12 @@ export interface ScenarioData {
     factions: ScenarioFaction[];
     /** 수도 외 도시 데이터 [5][49] */
     cities?: ScenarioCityData[];
+    /** [309] 모드 시나리오 로스터 — 인덱스별 무장 ID 목록 */
+    mod_rosters?: Record<number, string[]>;
+    /** [309] 모드 시나리오 이벤트 트리 */
+    mod_events?: readonly ScenarioEventTreeNode[];
+    /** [309] 모드 시나리오 출처 모드 ID */
+    mod_id?: string;
     special_conditions: {
         victory: string;
         historical_mode: boolean;
@@ -72,18 +87,38 @@ export interface ScenarioData {
 // ============================================================
 
 let cachedScenarios: ScenarioData[] | null = null;
+/** [309] 런타임 모드가 주입한 시나리오 — 언로드 시 제거된다. */
+let runtimeModScenarios: ScenarioData[] = [];
+
+function mergedScenarios(): ScenarioData[] {
+    return [...(cachedScenarios ?? []), ...runtimeModScenarios];
+}
 
 export async function loadScenarios(): Promise<ScenarioData[]> {
-    if (cachedScenarios) return cachedScenarios;
+    if (cachedScenarios) return mergedScenarios();
     const res = await fetch('./src/data/scenarios/index.json');
     if (!res.ok) throw new Error(`시나리오 데이터 로드 실패: ${res.status}`);
     const data = (await res.json()) as ScenarioData[];
     cachedScenarios = data;
-    return data;
+    return mergedScenarios();
 }
 
 export function getCachedScenarios(): ScenarioData[] {
-    return cachedScenarios ?? [];
+    return mergedScenarios();
+}
+
+/** [309] 모드 시나리오를 런타임 목록에 반영한다. 기본 시나리오와 같은 ID면 모드가 우선한다. */
+export function setModScenarios(scenarios: readonly ScenarioData[]): void {
+    runtimeModScenarios = scenarios.filter(s => !(cachedScenarios ?? []).some(b => b.id === s.id));
+}
+
+/** [309] 모드 언로드 시 해당 모드 시나리오를 제거한다. */
+export function removeModScenariosByModId(modId: string): void {
+    runtimeModScenarios = runtimeModScenarios.filter(s => s.mod_id !== modId);
+}
+
+export function getRuntimeModScenarios(): ScenarioData[] {
+    return [...runtimeModScenarios];
 }
 
 /**
@@ -960,6 +995,11 @@ const SCENARIO_ROSTERS: Record<string, string[]> = {
     // 05 유장 (익주) — 추가 세력은 SCENARIO_EXTRA_FACTIONS 참조
     '05:3': ['liu_zhang', 'fa_zheng', 'zhang_song'],
 
+    // 09 이릉 대전 (222년)
+    '09:0': ['cao_pi', 'sima_yi', 'cao_ren', 'zhang_he', 'xu_huang', 'sima_zhao', 'xu_chu'], // 위 (낙양)
+    '09:1': ['liu_bei', 'zhuge_liang', 'zhao_yun', 'ma_chao', 'wei_yan', 'fa_zheng', 'huang_zhong'], // 촉 (청두)
+    '09:2': ['sun_quan', 'lu_xun', 'gan_ning', 'zhou_tai', 'lu_meng', 'cheng_pu_esc', 'han_dang_esc'], // 오 (건업)
+
     // [08] 전장태세 — 네임드 무장 전원 동시 등장. 역사적 시기와 무관하게 모든 무장이
     // 살아 있다. 세력별로 고르게 나눠 준다(한 세력에 몰리면 도시당 수백 명).
     '08:0': ['off_0521', 'off_0147', 'off_0551', 'off_0703', 'off_0124', 'off_1000', 'off_0952', 'off_0659', 'off_0035', 'off_0826', 'off_1001', 'off_1041', 'off_1081', 'off_0114', 'off_0607', 'off_0247', 'off_1021', 'off_1061', 'off_0618', 'off_0671', 'off_0231', 'off_0092', 'off_0166', 'off_0271', 'off_0535', 'off_0464', 'off_0402', 'off_0387', 'off_0664', 'off_0266', 'off_0771', 'off_0830', 'off_0159', 'off_0985', 'off_0956', 'off_0393', 'off_0325'],
@@ -1295,8 +1335,9 @@ export function buildWorld(scenario: ScenarioData, playerFactionIndex: number): 
         if (usedCityIds.has(cityId)) cityId = `${cityId}_${idx}`;
         usedCityIds.add(cityId);
 
-        // 역사적 무장 명단 (없으면 군주+부장 3으로 폴백)
-        const roster = SCENARIO_ROSTERS[`${scenario.id}:${idx}`]
+        // 역사적 무장 명단 (모드 시나리오 로스터 우선, 없으면 역사 로스터/폴백)
+        const roster = scenario.mod_rosters?.[idx]
+            ?? SCENARIO_ROSTERS[`${scenario.id}:${idx}`]
             ?? [leaderId, `${leaderId}_gen1`, `${leaderId}_gen2`, `${leaderId}_gen3`];
 
         officers.push(buildOfficer(roster[0], cityId, factionId, year, true));
@@ -1343,6 +1384,7 @@ export function buildWorld(scenario: ScenarioData, playerFactionIndex: number): 
         const farming = cityProfile.farming ?? 42 + (idx % 4) * 6;
         const technology = cityProfile.technology ?? 28 + (idx % 3) * 7;
         const publicOrder = cityProfile.public_order ?? 60 + (idx % 2) * 8;
+        const clampStat = (v: number) => Math.max(0, Math.min(100, v));
 
         cities.push({
             id: cityId,
@@ -1365,10 +1407,10 @@ export function buildWorld(scenario: ScenarioData, playerFactionIndex: number): 
             isCapital: true,
             development,
             developmentStats: {
-                commerce, maxCommerce: 100,
-                farming, maxFarming: 100,
-                technology, maxTechnology: 100,
-                publicOrder, maxPublicOrder: 100,
+                commerce: clampStat(commerce), maxCommerce: 100,
+                farming: clampStat(farming), maxFarming: 100,
+                technology: clampStat(technology), maxTechnology: 100,
+                publicOrder: clampStat(publicOrder), maxPublicOrder: 100,
             },
             loyalty: cityProfile.loyalty ?? 78,
             danger: cityProfile.danger ?? 12,
@@ -1422,10 +1464,12 @@ export function buildWorld(scenario: ScenarioData, playerFactionIndex: number): 
             isCapital: false,
             development,
             developmentStats: {
-                commerce: profile.commerce ?? 35 + cityIndex * 5, maxCommerce: 100,
-                farming: profile.farming ?? 38 + cityIndex * 4, maxFarming: 100,
-                technology: profile.technology ?? 25 + cityIndex * 5, maxTechnology: 100,
-                publicOrder: profile.public_order ?? 55 + cityIndex * 3, maxPublicOrder: 100,
+                // 초기 개발 지표가 상한 100 을 넘지 않게 자른다 — 2차 도시는 인덱스에 비례해
+                // 기술이 105·110 이 되던 결함이 있었다(12개월 플레이 테스트에서 발견).
+                commerce: Math.min(100, profile.commerce ?? 35 + cityIndex * 5), maxCommerce: 100,
+                farming: Math.min(100, profile.farming ?? 38 + cityIndex * 4), maxFarming: 100,
+                technology: Math.min(100, profile.technology ?? 25 + cityIndex * 5), maxTechnology: 100,
+                publicOrder: Math.min(100, profile.public_order ?? 55 + cityIndex * 3), maxPublicOrder: 100,
             },
             loyalty: profile.loyalty ?? 68 + cityIndex * 2,
             danger: profile.danger ?? 16 + cityIndex * 3,

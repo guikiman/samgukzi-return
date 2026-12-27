@@ -4,8 +4,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { ReplayViewer } from '../src/core/replay_viewer.js';
+import { ReplayViewer, REPLAY_CAMERA_MAX_ZOOM, REPLAY_CAMERA_MIN_ZOOM, REPLAY_HEX_SIZE } from '../src/core/replay_viewer.js';
 import { ReplayShareManager, encodeReplayLogs, decodeReplayLogs } from '../src/core/replay_share_manager.js';
+import { hexToPixel } from '../src/core/hex_map_canvas_renderer.js';
 import type { ReplayActionLog } from '../src/core/replay_share_manager.js';
 
 // ============================================================
@@ -122,6 +123,133 @@ describe('ReplayViewer [312]', () => {
         runFrames(viewer, 600_000); // 450ms × 1000 = 450초 분량을 프레임 시뮬로 즉시 소화
         expect(viewer.isFinished).toBe(true);
         expect(Date.now() - start).toBeLessThan(3_000); // 3초 이내
+    });
+});
+
+// ============================================================
+// [312][491-500] 리플레이 자동 카메라 — 유닛 추적 팬/줌
+// ============================================================
+
+describe('ReplayViewer 자동 카메라 [312][491-500]', () => {
+    function makeCameraLogs(): ReplayActionLog[] {
+        return [
+            { turn: 1, officerId: 'friendly_1', actionType: 'DEPLOY', targetId: null, value: 0, x: 0, y: 0 },
+            { turn: 1, officerId: 'enemy_1', actionType: 'DEPLOY', targetId: null, value: 0, x: 4, y: 0 },
+            { turn: 2, officerId: 'friendly_1', actionType: 'MOVE', targetId: null, value: 0, x: 4, y: 0 },
+            { turn: 2, officerId: 'friendly_1', actionType: 'ATTACK', targetId: 'enemy_1', value: 300, x: 4, y: 0 },
+        ];
+    }
+
+    it('로드 직후 카메라는 첫 액션 지점에 즉시 맞춰진다 (시작부터 흔들리지 않음)', () => {
+        const viewer = new ReplayViewer({ addLog: () => { /* 무음 */ } });
+        viewer.load(makeCameraLogs());
+        const first = hexToPixel(0, 0, REPLAY_HEX_SIZE);
+        const cam = viewer.camera;
+
+        expect(cam.focusX).toBe(first.x);
+        expect(cam.focusY).toBe(first.y);
+        expect(cam.zoom).toBeGreaterThanOrEqual(REPLAY_CAMERA_MIN_ZOOM);
+        expect(cam.zoom).toBeLessThanOrEqual(REPLAY_CAMERA_MAX_ZOOM);
+        // offset 은 지도 렌더러 규약(중심 = width/2 + offset)과 일치해야 한다
+        expect(cam.offsetX).toBeCloseTo(-cam.focusX * cam.zoom, 6);
+        expect(cam.offsetY).toBeCloseTo(-cam.focusY * cam.zoom, 6);
+    });
+
+    it('액션이 진행되면 목표가 액션 지점으로 이동하고 카메라가 부드럽게 따라간다', () => {
+        const viewer = new ReplayViewer({ addLog: () => { /* 무음 */ } });
+        viewer.load(makeCameraLogs());
+        viewer.setViewport(1280, 720);
+        viewer.play();
+
+        // 1번째 액션(DEPLOY) 처리
+        viewer.update(450);
+        expect(viewer.cameraTarget.focusX).toBe(hexToPixel(0, 0, REPLAY_HEX_SIZE).x);
+
+        // 2번째 액션(DEPLOY 4,0) 처리 — 목표는 즉시 바뀌지만 카메라는 아직 이동 중
+        viewer.update(450);
+        const movedTarget = hexToPixel(4, 0, REPLAY_HEX_SIZE);
+        expect(viewer.cameraTarget.focusX).toBeCloseTo(movedTarget.x, 6);
+        viewer.togglePause(); // 추가 액션 없이 카메라 수렴만 관찰
+
+        const before = viewer.camera.focusX;
+        viewer.update(80);
+        const midway = viewer.camera.focusX;
+        expect(midway).toBeGreaterThan(before);
+        expect(midway).toBeLessThan(movedTarget.x); // 순간이동이 아니라 보간
+
+        for (let i = 0; i < 40; i++) viewer.update(80);
+        expect(viewer.camera.focusX).toBeCloseTo(movedTarget.x, 1);
+        expect(viewer.camera.focusY).toBeCloseTo(movedTarget.y, 1);
+    });
+
+    it('일시정지 중에도 카메라는 목표로 수렴한다', () => {
+        const viewer = new ReplayViewer({ addLog: () => { /* 무음 */ } });
+        viewer.load(makeCameraLogs());
+        viewer.play();
+        viewer.update(450);
+        viewer.update(450);
+        viewer.update(10); // 3번째 액션(MOVE) 직전까지 — 아직 목표 변경 전
+        viewer.togglePause();
+        const target = viewer.cameraTarget;
+        for (let i = 0; i < 50; i++) viewer.update(100);
+        expect(viewer.camera.focusX).toBeCloseTo(target.focusX, 1);
+        expect(viewer.camera.focusY).toBeCloseTo(target.focusY, 1);
+        expect(viewer.camera.zoom).toBeCloseTo(target.zoom, 2);
+    });
+
+    it('줌은 모든 유닛이 화면 안에 들어오도록 맞춰진다', () => {
+        const logs: ReplayActionLog[] = [
+            { turn: 1, officerId: 'friendly_1', actionType: 'DEPLOY', targetId: null, value: 0, x: 0, y: 0 },
+            { turn: 1, officerId: 'enemy_1', actionType: 'DEPLOY', targetId: null, value: 0, x: 20, y: 0 },
+        ];
+        const viewer = new ReplayViewer({ addLog: () => { /* 무음 */ } });
+        viewer.load(logs);
+        viewer.setViewport(800, 600);
+
+        const cam = viewer.camera;
+        expect(cam.zoom).toBeGreaterThanOrEqual(REPLAY_CAMERA_MIN_ZOOM);
+        // 두 유닛 모두 화면(800×600) 안에 들어와야 한다
+        for (const q of [0, 20]) {
+            const pos = hexToPixel(q, 0, REPLAY_HEX_SIZE);
+            const sx = 800 / 2 + cam.offsetX + pos.x * cam.zoom;
+            const sy = 600 / 2 + cam.offsetY + pos.y * cam.zoom;
+            expect(sx).toBeGreaterThanOrEqual(0);
+            expect(sx).toBeLessThanOrEqual(800);
+            expect(sy).toBeGreaterThanOrEqual(0);
+            expect(sy).toBeLessThanOrEqual(600);
+        }
+    });
+
+    it('작은 화면일수록 줌이 더 멀어진다 (최소~최대 배율 범위 유지)', () => {
+        const logs: ReplayActionLog[] = [
+            { turn: 1, officerId: 'friendly_1', actionType: 'DEPLOY', targetId: null, value: 0, x: 0, y: 0 },
+            { turn: 1, officerId: 'enemy_1', actionType: 'DEPLOY', targetId: null, value: 0, x: 8, y: 0 },
+        ];
+        const small = new ReplayViewer({ addLog: () => { /* 무음 */ } });
+        small.load(logs);
+        small.setViewport(360, 240);
+        const large = new ReplayViewer({ addLog: () => { /* 무음 */ } });
+        large.load(logs);
+        large.setViewport(1920, 1080);
+
+        expect(small.camera.zoom).toBeLessThan(large.camera.zoom);
+        expect(small.camera.zoom).toBeGreaterThanOrEqual(REPLAY_CAMERA_MIN_ZOOM);
+        expect(large.camera.zoom).toBeLessThanOrEqual(REPLAY_CAMERA_MAX_ZOOM);
+    });
+
+    it('잘못된 뷰포트 값은 무시하고, 새 로드 시 이전 카메라를 초기화한다', () => {
+        const viewer = new ReplayViewer({ addLog: () => { /* 무음 */ } });
+        viewer.load(makeCameraLogs());
+        const snapshot = viewer.camera;
+        viewer.setViewport(0, 600);
+        viewer.setViewport(Number.NaN, 600);
+        expect(viewer.camera).toEqual(snapshot);
+
+        viewer.play();
+        viewer.update(450);
+        viewer.update(450);
+        viewer.load(makeCameraLogs());
+        expect(viewer.camera).toEqual(snapshot);
     });
 });
 

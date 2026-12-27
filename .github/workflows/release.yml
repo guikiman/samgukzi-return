@@ -47,21 +47,10 @@ jobs:
         id: notes
         shell: bash
         run: |
-          # 이전 태그 → 현재 태그 사이의 커밋 로그로 릴리즈 노트 자동 생성
-          PREV_TAG=$(git tag --sort=-creatordate | grep '^v' | sed -n '2p')
+          # 이전 태그 → 현재 태그 커밋을 기능/수정/균형/기타로 분류한다 [릴리즈 노트 고도화]
+          PREV_TAG=$(git tag --sort=-creatordate | grep '^v' | sed -n '2p' || true)
           CUR_TAG=${GITHUB_REF_NAME}
-          if [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$CUR_TAG" ]; then
-            LOG=$(git log --oneline --no-decorate "$PREV_TAG..$CUR_TAG" | sed 's/^/  - /')
-          else
-            LOG='  - 최초 정식 릴리즈'
-          fi
-          {
-            echo '### 변경사항'
-            echo "$LOG"
-            echo
-            echo '### 웹 버전'
-            echo 'https://guikiman.github.io/samgukzi-return/ — PWA 오프라인 플레이 지원'
-          } > release_notes.md
+          node scripts/release_notes.mjs --prev "$PREV_TAG" --head "$CUR_TAG" --output release_notes.md
 
           # 멀티라인 output 처리 — EOF 구분자 사용
           {

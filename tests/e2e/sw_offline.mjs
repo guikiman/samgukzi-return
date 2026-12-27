@@ -200,7 +200,7 @@ async function main() {
         await cdp.call('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/index.html` });
         await cdp.call('Page.loadEventFired', {}, 20000).catch(() => { });
 
-        // SW 등록/활성화 대기 (등록은 index.html 인라인 스크립트가 수행)
+        // SW 등록/활성화 대기 (등록은 main.ts 의 SwUpdateNotifier 가 수행)
         let swReady = false;
         let diag = null;
         for (let i = 0; i < 50; i++) {

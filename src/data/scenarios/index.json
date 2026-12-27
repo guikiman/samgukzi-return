@@ -1286,5 +1286,250 @@
       "historical_mode": false
     },
     "status": "active"
+  },
+  {
+    "id": "09",
+    "title_kr": "이릉 대전",
+    "title_en": "The Battle of Yiling",
+    "start_date": "222-01",
+    "description": "관우의 원수를 갚으려는 유비가 촉의 전력을 이끌고 동쪽으로 나선다. 끝없이 이어지는 숲과 좁은 산길에서 육손이 이끄는 오군이 불을 기다린다. 위에서는 조비가 두 세력의 다툼을 지켜보고 있다.",
+    "difficulty": 4,
+    "factions": [
+      {
+        "name": "위",
+        "capital": "낙양",
+        "leader_id": "cao_pi",
+        "color": "#2a5a8a",
+        "city_profile": {
+          "population": 128000,
+          "defense": 78,
+          "gold_income": 165,
+          "food_income": 390,
+          "funds": 1450,
+          "development": 8325,
+          "commerce": 64,
+          "farming": 52,
+          "technology": 72,
+          "public_order": 68,
+          "loyalty": 74,
+          "danger": 18
+        }
+      },
+      {
+        "name": "촉",
+        "capital": "청두",
+        "leader_id": "liu_bei",
+        "color": "#4a9a5a",
+        "city_profile": {
+          "population": 96000,
+          "defense": 72,
+          "gold_income": 142,
+          "food_income": 420,
+          "funds": 1180,
+          "development": 6140,
+          "commerce": 55,
+          "farming": 68,
+          "technology": 65,
+          "public_order": 76,
+          "loyalty": 82,
+          "danger": 12
+        }
+      },
+      {
+        "name": "오",
+        "capital": "건업",
+        "leader_id": "sun_quan",
+        "color": "#b04a2a",
+        "city_profile": {
+          "population": 100000,
+          "defense": 74,
+          "gold_income": 155,
+          "food_income": 430,
+          "funds": 1320,
+          "development": 6600,
+          "commerce": 70,
+          "farming": 62,
+          "technology": 60,
+          "public_order": 72,
+          "loyalty": 80,
+          "danger": 14
+        }
+      }
+    ],
+    "cities": [
+      {
+        "name": "장안",
+        "faction_index": 0
+      },
+      {
+        "name": "허창",
+        "faction_index": 0
+      },
+      {
+        "name": "업",
+        "faction_index": 0
+      },
+      {
+        "name": "거록",
+        "faction_index": 0
+      },
+      {
+        "name": "진류",
+        "faction_index": 0
+      },
+      {
+        "name": "연주",
+        "faction_index": 0
+      },
+      {
+        "name": "진양",
+        "faction_index": 0
+      },
+      {
+        "name": "상당",
+        "faction_index": 0
+      },
+      {
+        "name": "홍농",
+        "faction_index": 0
+      },
+      {
+        "name": "청주",
+        "faction_index": 0
+      },
+      {
+        "name": "제남",
+        "faction_index": 0
+      },
+      {
+        "name": "남피",
+        "faction_index": 0
+      },
+      {
+        "name": "평원",
+        "faction_index": 0
+      },
+      {
+        "name": "소패",
+        "faction_index": 0
+      },
+      {
+        "name": "무위",
+        "faction_index": 0
+      },
+      {
+        "name": "천수",
+        "faction_index": 0
+      },
+      {
+        "name": "무도",
+        "faction_index": 0
+      },
+      {
+        "name": "자동",
+        "faction_index": 0
+      },
+      {
+        "name": "북평",
+        "faction_index": 0
+      },
+      {
+        "name": "한중",
+        "faction_index": 1
+      },
+      {
+        "name": "성도",
+        "faction_index": 1
+      },
+      {
+        "name": "남중",
+        "faction_index": 1
+      },
+      {
+        "name": "광한",
+        "faction_index": 1
+      },
+      {
+        "name": "상용",
+        "faction_index": 1
+      },
+      {
+        "name": "파동",
+        "faction_index": 1
+      },
+      {
+        "name": "영안",
+        "faction_index": 1
+      },
+      {
+        "name": "수춘",
+        "faction_index": 2
+      },
+      {
+        "name": "서주",
+        "faction_index": 2
+      },
+      {
+        "name": "여강",
+        "faction_index": 2
+      },
+      {
+        "name": "여남",
+        "faction_index": 2
+      },
+      {
+        "name": "신야",
+        "faction_index": 2
+      },
+      {
+        "name": "오",
+        "faction_index": 2
+      },
+      {
+        "name": "부경",
+        "faction_index": 2
+      },
+      {
+        "name": "단양",
+        "faction_index": 2
+      },
+      {
+        "name": "무창",
+        "faction_index": 2
+      },
+      {
+        "name": "강하",
+        "faction_index": 2
+      },
+      {
+        "name": "양양",
+        "faction_index": 2
+      },
+      {
+        "name": "강릉",
+        "faction_index": 2
+      },
+      {
+        "name": "장사",
+        "faction_index": 2
+      },
+      {
+        "name": "계양",
+        "faction_index": 2
+      },
+      {
+        "name": "영릉",
+        "faction_index": 2
+      },
+      {
+        "name": "초",
+        "faction_index": 2
+      }
+    ],
+    "special_conditions": {
+      "victory": "이릉의 패배를 딛고 삼국의 균형을 다시 세운다",
+      "historical_mode": true
+    },
+    "status": "active"
   }
 ]

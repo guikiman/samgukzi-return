@@ -53,6 +53,28 @@ export interface ReplayViewerCallbacks {
     onComplete?: () => void;
 }
 
+/** [312][491-500] 리플레이 자동 카메라 — HexMapCanvasRenderer 뷰와 동일한 좌표계 */
+export interface ReplayCameraView {
+    /** 화면 중심이 바라보는 월드 좌표 (기본 헥스 크기 30 기준 px) */
+    focusX: number;
+    focusY: number;
+    /** 화면 배율 (0.2x~1.6x) */
+    zoom: number;
+    /** HexMapCanvasRenderer.setView 에 그대로 넘기는 오프셋 */
+    offsetX: number;
+    offsetY: number;
+}
+
+/** 리플레이 카메라가 기준으로 삼는 기본 헥스 크기 — hexRenderer 기본값과 같아야 한다. */
+export const REPLAY_HEX_SIZE = 30;
+export const REPLAY_CAMERA_MIN_ZOOM = 0.2;
+export const REPLAY_CAMERA_MAX_ZOOM = 1.6;
+/** 액션 발생 지점으로 카메라가 따라가는 시간 상수 (ms) */
+export const REPLAY_CAMERA_SMOOTHING_MS = 220;
+/** 화면 가장자리 여백 (px) — 유닛이 HUD/경계에 잘리지 않게 한다. */
+export const REPLAY_CAMERA_MARGIN = 72;
+const REPLAY_DEFAULT_VIEWPORT = { width: 1280, height: 720 } as const;
+
 // ============================================================
 // ReplayViewer
 // ============================================================
@@ -71,6 +93,16 @@ export class ReplayViewer {
     /** 재생 속도 배율 [461-480] — 1x 기본, 0.5x~4x */
     private speedMultiplier = 1;
     private readonly flashDurationMs = 500;
+
+    // [312][491-500] 자동 카메라 — 최근 액션 지점을 부드럽게 추적하고 유닛 전체가 보이게 줌을 맞춘다.
+    private camX = 0;
+    private camY = 0;
+    private camZoom = 1;
+    private targetCamX = 0;
+    private targetCamY = 0;
+    private targetCamZoom = 1;
+    private viewportW: number = REPLAY_DEFAULT_VIEWPORT.width;
+    private viewportH: number = REPLAY_DEFAULT_VIEWPORT.height;
 
     private readonly cb: ReplayViewerCallbacks;
 
@@ -108,7 +140,99 @@ export class ReplayViewer {
                 });
             }
         }
+
+        // 자동 카메라 초기화 — 첫 액션 지점에서 시작하고, 아직 재생 전이므로 즉시 맞춘다.
+        const first = this.logs[0];
+        const startFocus = first
+            ? hexToPixel(first.x, first.y, REPLAY_HEX_SIZE)
+            : { x: 0, y: 0 };
+        this.targetCamX = startFocus.x;
+        this.targetCamY = startFocus.y;
+        this.targetCamZoom = this.computeFitZoom(startFocus.x, startFocus.y);
+        this.camX = this.targetCamX;
+        this.camY = this.targetCamY;
+        this.camZoom = this.targetCamZoom;
+
         return this.units.size;
+    }
+
+    // ============================================================
+    // [312][491-500] 자동 카메라 API
+    // ============================================================
+
+    /**
+     * 현재 캔버스 크기를 알려준다. 줌은 유닛 전체가 화면 안에 들어오도록 계산된다.
+     * 재생 시작 전(로드 직후)에 크기가 바뀌면 카메라를 즉시 맞춘다.
+     */
+    setViewport(width: number, height: number): void {
+        if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+        this.viewportW = width;
+        this.viewportH = height;
+        this.targetCamZoom = this.computeFitZoom(this.targetCamX, this.targetCamY);
+        if (this.cursor === 0 && !this.playing) {
+            this.camZoom = this.targetCamZoom;
+        }
+    }
+
+    /** 현재 카메라 상태 (HexMapCanvasRenderer.setView / draw 좌표 계산에 사용) */
+    get camera(): ReplayCameraView {
+        return {
+            focusX: this.camX,
+            focusY: this.camY,
+            zoom: this.camZoom,
+            offsetX: -this.camX * this.camZoom,
+            offsetY: -this.camY * this.camZoom,
+        };
+    }
+
+    /** 카메라가 향하는 목표 — 테스트 및 디버그용 */
+    get cameraTarget(): { focusX: number; focusY: number; zoom: number } {
+        return { focusX: this.targetCamX, focusY: this.targetCamY, zoom: this.targetCamZoom };
+    }
+
+    /** 현재 액션 지점으로 카메라 목표를 옮긴다 (부드러운 이동은 update 가 수행). */
+    private focusCameraOn(log: ReplayActionLog): void {
+        const focus = hexToPixel(log.x, log.y, REPLAY_HEX_SIZE);
+        this.targetCamX = focus.x;
+        this.targetCamY = focus.y;
+        this.targetCamZoom = this.computeFitZoom(focus.x, focus.y);
+    }
+
+    /**
+     * 초점 지점과 모든 유닛이 화면 안에 들어오도록 줌을 계산한다.
+     * 초점이 화면 중앙에 온다고 가정하고, 가장 먼 유닛의 거리 + 헥스 반지름이
+     * (화면 절반 - 여백) 안에 들어오는 최대 배율을 구한다.
+     */
+    private computeFitZoom(focusX: number, focusY: number): number {
+        if (this.units.size === 0) return 1;
+        let maxDx = 0;
+        let maxDy = 0;
+        for (const u of this.units.values()) {
+            const pos = hexToPixel(u.q, u.r, REPLAY_HEX_SIZE);
+            maxDx = Math.max(maxDx, Math.abs(pos.x - focusX));
+            maxDy = Math.max(maxDy, Math.abs(pos.y - focusY));
+        }
+        const usableHalfW = Math.max(60, this.viewportW / 2 - REPLAY_CAMERA_MARGIN);
+        const usableHalfH = Math.max(60, this.viewportH / 2 - REPLAY_CAMERA_MARGIN);
+        const zoomX = usableHalfW / (maxDx + REPLAY_HEX_SIZE);
+        const zoomY = usableHalfH / (maxDy + REPLAY_HEX_SIZE);
+        return Math.max(
+            REPLAY_CAMERA_MIN_ZOOM,
+            Math.min(REPLAY_CAMERA_MAX_ZOOM, Math.min(zoomX, zoomY)),
+        );
+    }
+
+    /** 카메라를 목표로 지수 감쇠 보간한다 — 프레임률과 무관하게 같은 시간 상수. */
+    private updateCamera(dt: number): void {
+        if (!Number.isFinite(dt) || dt <= 0) return;
+        const alpha = 1 - Math.exp(-dt / REPLAY_CAMERA_SMOOTHING_MS);
+        this.camX += (this.targetCamX - this.camX) * alpha;
+        this.camY += (this.targetCamY - this.camY) * alpha;
+        this.camZoom += (this.targetCamZoom - this.camZoom) * alpha;
+        // 수렴 후 미세한 떨림 방지
+        if (Math.abs(this.targetCamX - this.camX) < 0.05) this.camX = this.targetCamX;
+        if (Math.abs(this.targetCamY - this.camY) < 0.05) this.camY = this.targetCamY;
+        if (Math.abs(this.targetCamZoom - this.camZoom) < 0.001) this.camZoom = this.targetCamZoom;
     }
 
     /** 재생 시작 */
@@ -147,6 +271,8 @@ export class ReplayViewer {
     // ============================================================
 
     update(dt: number): void {
+        // 카메라는 일시정지/완료 중에도 목표로 수렴한다 — 멈춘 순간의 화면이 흔들리지 않게.
+        this.updateCamera(dt);
         if (!this.playing || this.finished) return;
 
         // 이펙트 진행
@@ -178,6 +304,9 @@ export class ReplayViewer {
 
         const log = this.logs[this.cursor++];
         const actor = this.units.get(log.officerId);
+
+        // [312][491-500] 액션이 일어난 지점으로 카메라를 부드럽게 이동 + 줌 재계산
+        this.focusCameraOn(log);
 
         switch (log.actionType) {
             case 'MOVE': {

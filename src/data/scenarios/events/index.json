@@ -42,6 +42,58 @@
               "각지의 영웅들이 자신의 기치를 올리기 시작한다."
             ]
           }
+        },
+        {
+          "eventId": "ev_01_guangzong",
+          "eventName": "광종성의 함락",
+          "priority": 9,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 184,
+              "maxValue": 185
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "zhang_jiao"
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "황보숭: 황건적의 본거지 광종성으로 진군하라!",
+              "조조: 불을 지르고 성문을 부수니 황건적의 기세가 꺾였다.",
+              "장각: 하늘의 뜻이 나를 버렸는가."
+            ]
+          }
+        },
+        {
+          "eventId": "ev_01_he_jin_fall",
+          "eventName": "십상시의 변",
+          "priority": 8,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 189,
+              "maxValue": 190
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "he_jin"
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "cao_cao"
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "하진: 궁궐을 포위하라. 환관들의 목을 내어라.",
+              "원소: 대장군이 궁 안에서 쓰러졌다. 낙양이 불길에 휩싸였다.",
+              "동탁: 이 기회를 놓칠 수 없다. 병사를 이끌고 낙양으로 가라."
+            ]
+          }
         }
       ]
     },
@@ -997,6 +1049,358 @@
             "dialogueLines": [
               "문서관: 일순 간에 백 개의 성이 서로를 향해 문을 열었다.",
               "도로가 끊기고 장로가 길 위에 세워졌다."
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenarioId": "03",
+      "chainId": "chain_03_sun_ce",
+      "chainName": "손책의 강동 평정 — 옥새와 창",
+      "nodes": [
+        {
+          "eventId": "ev_03_sun_ce_jade",
+          "eventName": "옥새를 빌리다",
+          "priority": 9,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 194,
+              "maxValue": 195
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "sun_ce"
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "yuan_shu"
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "손책: 옥새를 맡기시면 강동의 땅을 제 손으로 되찾겠습니다.",
+              "원술: 한낱 젊은이에게 어울리지 않는 물건이군. 가져가거라.",
+              "주유: 백 명의 장수와 천 척의 배가 이미 강가에서 기다립니다."
+            ]
+          }
+        },
+        {
+          "eventId": "ev_03_shen_town",
+          "eventName": "신정의 함락",
+          "priority": 8,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 195,
+              "maxValue": 197
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "sun_ce"
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "taishi_ci"
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "태사자: 이 창을 손책에게 던져라.",
+              "손책: 태사자여, 내 곁에 오지 않겠는가.",
+              "태사자: 항복이 아니라 승복이다."
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenarioId": "03",
+      "chainId": "chain_03_wancheng",
+      "chainName": "완성의 결전 — 물길을 돌리다",
+      "nodes": [
+        {
+          "eventId": "ev_03_wancheng_siege",
+          "eventName": "완성의 결전",
+          "priority": 9,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 195,
+              "maxValue": 198
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "cao_cao"
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "lv_bu"
+            }
+          ],
+          "result": {
+            "eventType": "BATTLE_SCENE",
+            "dialogueLines": [
+              "진궁: 성의 문을 닫고 끝까지 버티십시오. 구원군이 곧 옵니다.",
+              "여포: 술 한 잔이 목을 축이겠지. 지금은 그것으로 충분하다.",
+              "조조: 수양과 사수의 물길을 돌려 성을 잠기게 하라."
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenarioId": "06",
+      "chainId": "chain_06_jiang_wei",
+      "chainName": "강유의 북벌 — 승상의 유지를 잇다",
+      "nodes": [
+        {
+          "eventId": "ev_06_jiang_wei_expedition",
+          "eventName": "강유의 첫 북벌",
+          "priority": 9,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 238,
+              "maxValue": 248
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "jiang_wei"
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "sima_yi"
+            }
+          ],
+          "result": {
+            "eventType": "BATTLE_SCENE",
+            "dialogueLines": [
+              "강유: 승상의 유지를 잇는 길은 북벌뿐입니다.",
+              "사마의: 촉의 군대가 다시 온다. 성벽을 굳히고 버티라.",
+              "강유: 한중으로 돌아가 다음 해를 기약하리라."
+            ]
+          }
+        },
+        {
+          "eventId": "ev_06_dongxing",
+          "eventName": "동흥의 대승",
+          "priority": 9,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 252,
+              "maxValue": 253
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "zhuge_ke"
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "sima_zhao"
+            }
+          ],
+          "result": {
+            "eventType": "BATTLE_SCENE",
+            "dialogueLines": [
+              "제갈격: 동흥의 제방을 무너뜨려 위군의 다리를 끊어라.",
+              "사마소: 다리가 끊겼다. 병사들이 강물에 빠졌다.",
+              "제갈격: 이 승리로 오의 사기가 다시 올랐다."
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenarioId": "07",
+      "chainId": "chain_07_shu_fall",
+      "chainName": "촉한의 멸망 — 검각의 마지막",
+      "nodes": [
+        {
+          "eventId": "ev_07_jiange_surrender",
+          "eventName": "검각의 마지막",
+          "priority": 10,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 263,
+              "maxValue": 264
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "liu_shan"
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "jiang_wei"
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "강유: 검각을 지키는 한 성도로 가는 길은 없다.",
+              "유선: 백성을 더는 다치게 할 수 없다. 성문을 열어라.",
+              "강유: 신이 끝까지 싸우지 못하여 죄송합니다."
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenarioId": "07",
+      "chainId": "chain_07_wu_fall",
+      "chainName": "오의 멸망 — 장강의 쇠사슬",
+      "nodes": [
+        {
+          "eventId": "ev_07_wu_fall",
+          "eventName": "왕준의 누선",
+          "priority": 10,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 280,
+              "maxValue": 300
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "sun_hao"
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "lu_xun"
+            }
+          ],
+          "result": {
+            "eventType": "BATTLE_SCENE",
+            "dialogueLines": [
+              "손호: 장강의 쇠사슬이 오의 길을 막아 줄 것이다.",
+              "왕준: 불로 쇠사슬을 녹이고 배를 밀어 올려라.",
+              "손호: 천하가 통일되었다. 나는 이제 항복하겠다."
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenarioId": "08",
+      "chainId": "chain_08_three_edicts",
+      "chainName": "전장태세 — 세 가지 명령",
+      "nodes": [
+        {
+          "eventId": "ev_08_three_edicts",
+          "eventName": "세 가지 명령",
+          "priority": 8,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 220,
+              "maxValue": 299
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "문서관: 이 땅에는 어느 시기든 영웅이 살아 숨 쉰다.",
+              "모사: 세 세력의 기치가 같은 날 하늘을 덮었다."
+            ]
+          }
+        },
+        {
+          "eventId": "ev_08_contested_throne",
+          "eventName": "자리를 노리는 자들",
+          "priority": 8,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 220,
+              "maxValue": 299
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "장수: 성은 열려 있지만 주인은 아직 정해지지 않았다.",
+              "군주: 내 손에 있는 깃발이 이 땅의 주인이 될 것이다."
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenarioId": "09",
+      "chainId": "chain_09_yiling",
+      "chainName": "이릉 대전 — 세 번의 불길",
+      "nodes": [
+        {
+          "eventId": "ev_09_yiling_march",
+          "eventName": "이릉 출정",
+          "priority": 10,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 222,
+              "maxValue": 222
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "liu_bei"
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "유비: 관우의 원수를 갚지 못하면 천하에 설 자리가 없다.",
+              "조운: 폐하, 오는 아직 수비가 굳건합니다."
+            ]
+          }
+        },
+        {
+          "eventId": "ev_09_forest_fire",
+          "eventName": "이릉의 화공",
+          "priority": 9,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 222,
+              "maxValue": 222
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "lu_xun"
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "육손: 촉군의 진영이 숲에 이어져 있다.",
+              "장수: 바람이 불자 불길이 순식간에 번졌다."
+            ]
+          }
+        },
+        {
+          "eventId": "ev_09_baidicheng",
+          "eventName": "백제성의 탁고",
+          "priority": 8,
+          "conditions": [
+            {
+              "type": "year",
+              "minValue": 223,
+              "maxValue": 226
+            },
+            {
+              "type": "warlord_alive",
+              "targetId": "liu_bei"
+            }
+          ],
+          "result": {
+            "eventType": "SCENE",
+            "dialogueLines": [
+              "유비: 승상의 재주는 조비보다 열 배는 낫소.",
+              "제갈량: 신이 한을 위해 목숨을 다하겠습니다."
             ]
           }
         }

@@ -15,8 +15,9 @@ import { CITY_SCENE_ART_PATH, anchorFor, clampAnchorToCover, mapAnchorToStage, r
 import { mergeCityAndFreeOfficers, isFreeOfficer, isFreeOfficerInCity, officerRoleLabel } from './core/city_officer_roster.js';
 import { BattleFrontend, DeployableUnit, BattlePhase } from './core/battle_frontend.js';
 import { TitleScreen } from './core/title_screen.js';
-import { loadScenarios, getCachedScenarios, buildWorld, getKnownOfficerName, resolveProtagonistId } from './core/scenario_system.js';
+import { loadScenarios, getCachedScenarios, setModScenarios, buildWorld, getKnownOfficerName, resolveProtagonistId } from './core/scenario_system.js';
 import type { BuiltWorld, ScenarioData } from './core/scenario_system.js';
+import { convertModScenarios } from './core/mod_scenario_adapter.js';
 import {
     buildTribeRoster, tribesNearCity, quoteGrainForGold, grainPricePerUnit,
     requestGrainAid, requestTroopAid, demandRetraction, tradeGrainForGold, tradeGoldForGrain,
@@ -72,9 +73,21 @@ import { BattleCommand } from './core/command_system.js';
 // [312] 전투 리플레이 URL 공유 / [309] 모드 창작 마당 / [303] 다중 탭 뮤텍스
 import { ReplayShareManager } from './core/replay_share_manager.js';
 import type { ReplayActionLog, ReplayCommandEvent } from './core/replay_share_manager.js';
-import { ReplayViewer } from './core/replay_viewer.js';
+import { ReplayViewer, REPLAY_HEX_SIZE } from './core/replay_viewer.js';
 import { ReplaySpeedControls } from './ui/replay_speed_controls.js';
+// [312] 리플레이 공유 소셜 카드 / [191-200] 턴 종료 수치 팝업
+import {
+    summarizeReplayForSocialCard,
+    applyReplaySocialCardMeta,
+    formatReplaySocialCardText,
+    createReplaySocialCardDataUrl,
+} from './core/replay_social_card.js';
+import { computeTurnEndPopups, snapshotBattleUnits } from './core/turn_end_popups.js';
+import { renderTurnEndPopupsHtml } from './ui/turn_end_popups_ui.js';
 import { RuntimeModLoader } from './core/runtime_mod_loader.js';
+import { renderModManagerHtml, renderCommunityGalleryHtml, renderModWorkshopHtml } from './ui/mod_manager_panel.js';
+import { buildDiscussionsUrl, type CommunityModEntry } from './core/community_mod_gallery.js';
+import { setupSwUpdateNotifier, type SwUpdateNotifier } from './core/sw_update_notifier.js';
 import { MultiTabMutexCoordinator } from './core/multi_tab_mutex_coordinator.js';
 import { checkInteraction, executeInteraction, getAffinityBetween, GIFT_ITEMS, calculateGiftAffinity, type GiftItemId, type GiftOptions } from './core/officer_interaction_system.js';
 import { ConversationSystem } from './core/conversation_system.js';
@@ -118,8 +131,14 @@ import { getLeaderReputationVisual, getOfficerReputationVisual } from './core/re
 import { EventFeedbackEffects, type FeedbackKind } from './core/event_feedback_effects.js';
 import { ChronicleManager } from './core/chronicle_system.js';
 import { resolveCityClimateRegion } from './core/monthly_report.js';
-import { computeVagrantStrength } from './core/vagrant_monthly_actions.js';
+import { computeVagrantStrength, getRaidCommandCostForStore } from './core/vagrant_monthly_actions.js';
 import { DIFFICULTY_MULTIPLIERS } from './core/difficulty_balance_system.js';
+import {
+    runHexWebGL2Benchmark,
+    benchmarkHexInstanceBuild,
+    generateHexBenchmarkTiles,
+    DEFAULT_HEX_BENCHMARK_TILES,
+} from './core/webgl2_hex_instanced_renderer.js';
 // [2026-10-03 제거] 튜토리얼·온보딩 안내를 완전 삭제했다(사용자 요청).
 //   없어진 것: 첫 플레이 자동 안내, 「❓ 도움말」버튼(H), 안내 패널, 스포트라이트.
 //   함께 사라진 파일: core/tutorial_system.ts · core/onboarding_state.ts ·
@@ -205,6 +224,8 @@ const conversationSystem = new ConversationSystem();
 const replayManager = new ReplayShareManager();
 // [309] 모드 창작 마당 — 엔진 초기화 후 store 주입 (init에서 설정)
 let modLoader: RuntimeModLoader | null = null;
+/** [E43] PWA 업데이트 알림기 — 새 Service Worker 설치 시 배너 표시 */
+let swUpdateNotifier: SwUpdateNotifier | null = null;
 // [303] 다중 탭 세이브 뮤텍스 — 세이브 전 락 획득, 데드락/충돌 방지
 const mutexCoordinator = new MultiTabMutexCoordinator();
 let isPaused = false;
@@ -531,6 +552,48 @@ function updateSettlementPanel(): void {
     }
     prevSettlement = report;
     latestSettlement = report;
+}
+
+/** [턴 종료 결산] 이번 달 플레이어 세력 증감을 모달로 표시 */
+function showMonthlySettlementModal(): void {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const store = engine['store'];
+    const gs = store.getGlobalState();
+    const pid = gs.playerFactionId;
+    if (!pid) return;
+    const report = computeSettlement(store);
+    const mine = report.factions.find(f => f.factionId === pid);
+    if (!mine) return;
+    const prevMine = prevSettlement?.factions.find(f => f.factionId === pid);
+    const d = diffSettlement(prevMine, mine);
+    const fmt = (v: number) => `${v >= 0 ? '+' : ''}${v.toLocaleString()}`;
+    const modal = document.createElement('div');
+    modal.className = 'monthly-settlement-modal';
+    modal.style.cssText = 'position:fixed;bottom:16px;right:16px;background:rgba(20,20,35,.92);border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:14px 18px;min-width:260px;max-width:340px;z-index:2500;pointer-events:none;box-shadow:0 6px 24px rgba(0,0,0,.5);';
+    modal.innerHTML = `
+        <div style="color:#fff;font-size:.85rem;line-height:1.5;">
+            <div style="font-size:1rem;font-weight:700;margin-bottom:8px;">📅 ${report.year}년 ${report.month}월 결산 (턴 ${report.turn})</div>
+            <div style="display:grid;grid-template-columns:auto 1fr;gap:2px 10px;">
+                <span>👑 세력</span><span>${mine.factionName}</span>
+                <span>🏙️ 도시</span><span>${mine.cityCount}</span>
+                <span>💰 국고</span><span>${mine.gold.toLocaleString()} (${fmt(d.gold)})</span>
+                <span>🌾 병량</span><span>${mine.food.toLocaleString()} (${fmt(d.food)})</span>
+                <span>⚔️ 병력</span><span>${mine.troops.toLocaleString()} (${fmt(d.troops)})</span>
+                <span>👤 무장</span><span>${mine.officerCount} (${fmt(d.officerCount)})</span>
+                <span>📈 월수입</span><span>金${mine.goldIncome}/穀${mine.foodIncome}</span>
+                <span> morale 사기</span><span>${mine.avgMorale}</span>
+            </div>
+            <div style="margin-top:10px;text-align:right;">
+                <button type="button" class="msm-confirm" style="padding:4px 12px;border:none;border-radius:5px;background:#4a6fa5;color:#fff;cursor:pointer;font-size:.8rem;">확인</button>
+            </div>
+        </div>`;
+    const inner = modal.firstElementChild as HTMLElement | null;
+    if (inner) inner.style.pointerEvents = 'auto';
+    document.body.appendChild(modal);
+    modal.querySelector('.msm-confirm')?.addEventListener('click', () => modal.remove());
+    // 8초 후 자동 닫기
+    setTimeout(() => { if (modal.parentNode) modal.remove(); }, 8000);
 }
 
 /** 정산 패널 렌더 — 세력 비교 표 (수입/국고/병력/증감) [E1-361][461-480] */
@@ -3609,6 +3672,7 @@ function openCityRaidDialogue(city: import('./core/types.js').City): void {
         return;
     }
     const pts = engine.strategicCommand.getStrategyPoints();
+    const raidCost = getRaidCommandCostForStore(store);
     const strength = (() => { try { return computeVagrantStrength(store, gs.playerFactionId!); } catch { return 0; } })();
     const targets = store.getAllCities()
         .filter(c => c.ownerId !== gs.playerFactionId)
@@ -3616,15 +3680,18 @@ function openCityRaidDialogue(city: import('./core/types.js').City): void {
         .slice(0, 5);
     openDialogue({ index: 0, pages: [{
         title: '復起 —  방랑군 습격',
-        subtitle: `전략 포인트 ${pts} · 약략 30 소모`,
+        subtitle: `전략 포인트 ${pts} · 약략 ${raidCost} 소모`,
         speaker: '문서관', placeMark: '📜',
-        text: targets.length === 0 ? '약탈할 도시가 없다.' : '약탈할 도시를 고르시오. 약략은 전략 포인트 30 을 쓴다.',
+        text: targets.length === 0 ? '약탈할 도시가 없다.' : `약탈할 도시를 고르시오. 약략은 전략 포인트 ${raidCost} 을 쓴다.`,
         choices: targets.map(c => {
-            const reachable = pts >= 30 && strength >= c.defense * 10;
+            const hasPoints = pts >= raidCost;
+            const hasStrength = strength >= c.defense * 10;
+            const reachable = hasPoints && hasStrength;
+            const reason = !hasPoints ? `전략 포인트 부족 (필요 ${raidCost})` : '병력 부족';
             return {
                 id: `raid:${c.id}`,
                 label: `${c.name} · 방어 ${c.defense}`,
-                description: reachable ? '약탈 가능' : '약략 불가 — 병력 부족',
+                description: reachable ? '약탈 가능' : `약략 불가 — ${reason}`,
                 disabled: !reachable,
                 onSelect: () => {
                     const outcome = engine.playerRaidCity(c.id);
@@ -4868,8 +4935,25 @@ btnBattleStart.addEventListener('click', () => {
     updateBattleUI();
 });
 
+// [191-200] 턴 종료 수치 팝업 레이어 — 사기 변동/격파 수치를 잠시 표시
+let turnPopupTimer: ReturnType<typeof setTimeout> | null = null;
+function showTurnEndPopups(popups: ReturnType<typeof computeTurnEndPopups>): void {
+    const layer = document.getElementById('turn-end-popup-layer');
+    if (!layer || popups.length === 0) return;
+    layer.innerHTML = renderTurnEndPopupsHtml(popups);
+    if (turnPopupTimer) clearTimeout(turnPopupTimer);
+    turnPopupTimer = setTimeout(() => {
+        layer.innerHTML = '';
+        turnPopupTimer = null;
+    }, 2400);
+}
+
 btnEndTurn.addEventListener('click', () => {
+    const before = snapshotBattleUnits(battleFrontend.getState().units);
     battleFrontend.endTurn();
+    const after = snapshotBattleUnits(battleFrontend.getState().units);
+    // [191-200] 사기 변동/격파 수치 팝업
+    showTurnEndPopups(computeTurnEndPopups(before, after));
     addLog('턴 종료');
     updateBattleUI();
 });
@@ -4894,6 +4978,16 @@ btnBattleReplay.addEventListener('click', async () => {
     const url = `${location.origin}${location.pathname}?replay=${compressed}`;
     const panel = document.getElementById('replay-panel')!;
     document.getElementById('rp-content')!.textContent = url;
+    // [312] 소셜 카드 — OG/Twitter 메타와 전투 스코어 요약 이미지 갱신
+    const cardSummary = summarizeReplayForSocialCard(replayManager.getLogs());
+    applyReplaySocialCardMeta(document, cardSummary, url);
+    const cardSummaryEl = document.getElementById('rp-card-summary');
+    if (cardSummaryEl) cardSummaryEl.textContent = `${cardSummary.title} — ${cardSummary.description}`;
+    const cardPreviewEl = document.getElementById('rp-card-preview') as HTMLImageElement | null;
+    if (cardPreviewEl) {
+        cardPreviewEl.src = createReplaySocialCardDataUrl(cardSummary);
+        cardPreviewEl.style.display = 'block';
+    }
     panel.style.display = 'flex';
     addLog(`🎬 리플레이 URL 생성 완료 (${(compressed.length / 1024).toFixed(1)}kB, 액션 ${replayManager.logCount}건)`);
 });
@@ -4903,6 +4997,12 @@ document.getElementById('rp-close')?.addEventListener('click', () => {
 document.getElementById('rp-copy')?.addEventListener('click', () => {
     const text = document.getElementById('rp-content')!.textContent ?? '';
     void navigator.clipboard?.writeText(text).then(() => addLog('📋 리플레이 URL이 클립보드에 복사되었습니다'));
+});
+document.getElementById('rp-copy-card')?.addEventListener('click', () => {
+    const url = document.getElementById('rp-content')!.textContent ?? '';
+    const summary = summarizeReplayForSocialCard(replayManager.getLogs());
+    const text = formatReplaySocialCardText(summary, url);
+    void navigator.clipboard?.writeText(text).then(() => addLog('📋 리플레이 소셜 카드 요약이 클립보드에 복사되었습니다'));
 });
 
 // [312] 리플레이 뷰어 — 공유 URL 접속 시 헥스 맵 애니메이션 재생
@@ -4918,6 +5018,7 @@ function prepareReplayPlayback(logs: readonly ReplayActionLog[]): number {
         addLog,
         onComplete: () => replaySpeedControls.setEnabled(false),
     });
+    replayViewer.setViewport(canvas.width, canvas.height);
     const unitCount = replayViewer.load(logs);
     replaySpeedControls.reset();
     replaySpeedControls.setEnabled(!replayViewer.isFinished);
@@ -4938,6 +5039,9 @@ function checkReplayParam(): void {
             addLog('⚠️ 리플레이 데이터 복원 실패 — 기본 속도 1x로 복구');
             return;
         }
+        // [312] 소셜 카드 메타 갱신 — 공유 링크 미리보기에 전투 스코어 요약 표시
+        const sharedSummary = summarizeReplayForSocialCard(logs);
+        applyReplaySocialCardMeta(document, sharedSummary, location.href);
         // 리플레이 재생 모드 — 타이틀을 덮고 헥스 전장에서 애니메이션 재생 [312]
         const unitCount = prepareReplayPlayback(logs);
         if (unitCount === 0) {
@@ -4953,10 +5057,18 @@ function checkReplayParam(): void {
 /** 리플레이 뷰어 프레임 처리 — gameLoop에서 매 프레임 호출 */
 function updateReplayViewer(dt: number): void {
     if (!replayViewer) return;
+    replayViewer.setViewport(canvas.width, canvas.height);
     replayViewer.update(dt * 1000);
-    // 전장 렌더: 기본 헥스 타일 + 유닛 오버레이
+    // [312][491-500] 자동 카메라 — 지도와 유닛 오버레이가 같은 뷰(팬/줌)를 공유한다.
+    const cam = replayViewer.camera;
+    hexRenderer.setView({ offsetX: cam.offsetX, offsetY: cam.offsetY, zoom: cam.zoom });
     hexRenderer.render(hexTiles, canvas.width, canvas.height);
-    replayViewer.draw(ctx, 30, canvas.width / 2, canvas.height / 2);
+    replayViewer.draw(
+        ctx,
+        REPLAY_HEX_SIZE * cam.zoom,
+        canvas.width / 2 + cam.offsetX,
+        canvas.height / 2 + cam.offsetY,
+    );
     // 재생 안내 + 진행률 바 오버레이
     ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
     ctx.fillRect(0, 0, 340, 46);
@@ -5067,6 +5179,10 @@ btnReport.addEventListener('click', () => {
 // ============================================================
 
 const slotManager = new SaveSlotManager();
+// [E43] IndexedDB 에만 있는 큰 세이브를 메모리 폴백으로 적재
+void slotManager.hydrateFromIndexedDB().then((hydrated) => {
+    if (hydrated.length > 0) renderSaveSlots();
+}).catch(() => {});
 const saveSlotsPanel = document.getElementById('save-slots-panel')!;
 const saveSlotList = document.getElementById('ss-slot-list')!;
 
@@ -5116,17 +5232,130 @@ function saveToSlot(slot: SlotId): void {
  * [309] 모드 창작 마당 — JSON 모드 파일 드래그&드롭 마운트
  * SchemaValidator [301]로 검증 후 핫 인젝션 [302], 실패 시 게임에 영향 없음
  */
+let modToastTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** [309] 모드 마운트/제거 결과 토스트 — 중복 호출 시 이전 타이머를 정리한다. */
+function showModToast(msg: string, ok: boolean): void {
+    const toast = document.getElementById('mod-result-toast');
+    if (!toast) return;
+    toast.textContent = msg;
+    toast.style.background = ok ? 'rgba(40,80,50,0.95)' : 'rgba(90,40,40,0.95)';
+    toast.style.display = 'block';
+    if (modToastTimer) clearTimeout(modToastTimer);
+    modToastTimer = setTimeout(() => { toast.style.display = 'none'; }, 4000);
+}
+
+/** [309] 커뮤니티 갤러리 캐시 — fetch 없이도 공유 페이지 링크는 항상 표시 */
+let communityModEntries: CommunityModEntry[] = [];
+
+/** [309] 모드 시나리오 정의를 시나리오 시스템에 반영한다. */
+function syncModScenariosFromLoader(): void {
+    const bundles = modLoader?.getLoadedScenarioBundles() ?? [];
+    setModScenarios(convertModScenarios(bundles));
+    // 모드 로드/제거/우선순위 변경 시 시나리오 선택 화면이 열려 있으면 즉시 반영한다.
+    const screen = document.getElementById('scenario-select-screen');
+    if (screen && screen.style.display !== 'none') {
+        renderScenarioList(getCachedScenarios());
+    }
+}
+
+/**
+ * [309] 모드 관리 목록 갱신 — 화면 설정 패널 안의 MOD 섹션.
+ * 패널이 아직 열린 적 없으면 DOM 이 없으므로 조용히 넘어간다.
+ */
+function refreshModManagerPanel(): void {
+    const host = document.getElementById('mod-manager-section');
+    if (!host) return;
+    const mods = modLoader?.getLoadedMods() ?? [];
+    const conflicts = modLoader?.getConflicts() ?? [];
+    host.innerHTML = renderModManagerHtml(mods, conflicts)
+        + renderCommunityGalleryHtml(communityModEntries, buildDiscussionsUrl());
+    host.querySelectorAll<HTMLButtonElement>('.mod-remove-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const modId = btn.dataset.modId;
+            if (!modId || !modLoader) return;
+            const meta = modLoader.getLoadedMods().find(m => m.id === modId);
+            const removed = modLoader.unloadMod(modId);
+            if (removed) {
+                const label = meta ? `${meta.name} v${meta.version}` : modId;
+                showModToast(`🧹 모드 제거: ${label}`, true);
+                addLog(`🧹 모드 제거: ${label} — 반영 내용을 되돌렸습니다 [309]`);
+                syncModScenariosFromLoader();
+                syncChinaMapCities();
+                updateSettlementPanel();
+            } else {
+                showModToast(`❌ 모드 제거 실패: ${modId}`, false);
+                addLog(`❌ 모드 제거 실패: ${modId} [309]`);
+            }
+            refreshModManagerPanel();
+        });
+    });
+    // [301] 중복 ID 우선순위 편집 — ▲ 는 나중에 적용(높은 우선순위), ▼ 는 먼저 적용
+    const bindPriority = (selector: string, delta: number) => {
+        host.querySelectorAll<HTMLButtonElement>(selector).forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const modId = btn.dataset.modId;
+                if (!modId || !modLoader) return;
+                const changed = modLoader.moveModPriority(modId, delta);
+                if (changed) {
+                    showModToast(`🔀 모드 우선순위 변경: ${modId}`, true);
+                    addLog(`🔀 모드 우선순위 변경 [301]: ${modLoader.getPriorityOrder().join(' → ')}`);
+                    syncModScenariosFromLoader();
+                    refreshModManagerPanel();
+                } else {
+                    showModToast('⚠️ 우선순위를 변경하지 못했습니다', false);
+                }
+            });
+        });
+    };
+    bindPriority('.mod-priority-up', 1);
+    bindPriority('.mod-priority-down', -1);
+}
+
+/** [309] 모드 워크숍 — 검증/로드/지우기 버튼 바인딩 */
+function bindModWorkshop(): void {
+    const textarea = document.getElementById('mod-workshop-textarea') as HTMLTextAreaElement | null;
+    const resultEl = document.getElementById('mod-workshop-result');
+    if (!textarea || !resultEl) return;
+    const show = (msg: string, ok: boolean) => {
+        resultEl.textContent = msg;
+        resultEl.style.color = ok ? '#9fd6a0' : '#e08a80';
+    };
+    document.getElementById('mod-validate-btn')?.addEventListener('click', () => {
+        const raw = textarea.value.trim();
+        if (!raw) { show('JSON 을 입력하세요', false); return; }
+        try {
+            JSON.parse(raw);
+            show('✓ JSON 구문 유효 — 로드로 실제 검증을 진행하세요', true);
+        } catch (e) {
+            show(`❌ JSON 구문 오류: ${e instanceof Error ? e.message : String(e)}`, false);
+        }
+    });
+    document.getElementById('mod-load-btn')?.addEventListener('click', () => {
+        const raw = textarea.value.trim();
+        if (!raw || !modLoader) { show('JSON 을 입력하고 모드 로더를 확인하세요', false); return; }
+        void modLoader.loadModFromFile(raw).then(result => {
+            if (result.success) {
+                showModToast(`📦 모드 마운트 성공: ${result.meta.name} v${result.meta.version}`, true);
+                addLog(`📦 모드 마운트: ${result.meta.name} v${result.meta.version} [309]`);
+                syncModScenariosFromLoader();
+                refreshModManagerPanel();
+                show(`✓ 로드 완료: ${result.meta.name} v${result.meta.version}`, true);
+            } else {
+                show(`❌ ${result.errors.join(' / ')}`, false);
+                showModToast(`❌ 모드 검증 실패: ${result.errors[0] ?? '알 수 없는 오류'}`, false);
+            }
+        });
+    });
+    document.getElementById('mod-clear-btn')?.addEventListener('click', () => {
+        textarea.value = '';
+        if (resultEl) { resultEl.textContent = ''; resultEl.style.color = ''; }
+    });
+}
+
 function setupModDragDrop(): void {
     const hint = document.getElementById('mod-drop-hint')!;
-    const toast = document.getElementById('mod-result-toast')!;
     let dragDepth = 0;
-
-    const showToast = (msg: string, ok: boolean): void => {
-        toast.textContent = msg;
-        toast.style.background = ok ? 'rgba(40,80,50,0.95)' : 'rgba(90,40,40,0.95)';
-        toast.style.display = 'block';
-        setTimeout(() => { toast.style.display = 'none'; }, 4000);
-    };
 
     window.addEventListener('dragenter', (e) => {
         if (!e.dataTransfer?.types.includes('Files')) return;
@@ -5149,11 +5378,12 @@ function setupModDragDrop(): void {
         reader.onload = () => {
             void modLoader!.loadModFromFile(String(reader.result)).then(result => {
                 if (result.success) {
-                    showToast(`📦 모드 마운트 성공: $result.meta.name} v$result.meta.version}`, true);
-                    addLog(`📦 모드 마운트: $result.meta.name} — 무장 $result.stats.officersLoaded} · 세력 $result.stats.factionsLoaded} · 도시 $result.stats.citiesLoaded} [309]`);
+                    showModToast(`📦 모드 마운트 성공: ${result.meta.name} v${result.meta.version}`, true);
+                    syncModScenariosFromLoader();
+                    refreshModManagerPanel();
                 } else {
-                    showToast(`❌ 모드 검증 실패: $result.errors[0] ?? '알 수 없는 오류'}`, false);
-                    addLog(`❌ 모드 마운트 실패 [301]: $result.errors.join(' / ')}`);
+                    showModToast(`❌ 모드 검증 실패: ${result.errors[0] ?? '알 수 없는 오류'}`, false);
+                    addLog(`❌ 모드 마운트 실패 [301]: ${result.errors.join(' / ')}`);
                 }
             });
         };
@@ -5325,6 +5555,12 @@ function renderA11yPanel(): void {
             .join('') +
         `</span></div>`;
     content.innerHTML = renderAccessibilityPanel(a11ySettings).replace('<div class="ss-hint">', cbRow + '<div class="ss-hint">');
+    // [309] 모드 관리 섹션 — 마운트된 모드 목록/제거 버튼
+    content.insertAdjacentHTML('beforeend', '<div class="mod-manager" id="mod-manager-section"></div>');
+    refreshModManagerPanel();
+    // [309] 모드 워크숍 — JSON 편집/검증/로드 (드래그&드롭과 동일 파이프라인)
+    content.insertAdjacentHTML('beforeend', renderModWorkshopHtml());
+    bindModWorkshop();
     content.querySelectorAll('.a11y-option').forEach((btn) => {
         btn.addEventListener('click', () => {
             const el = btn as HTMLElement;
@@ -5656,6 +5892,8 @@ btnNextMonth.addEventListener('click', async () => {
         addLog(`📅 ${gs.time.year}년 ${gs.time.month}월 — 턴 ${gs.turnCount}`);
         // 월말 정산 요약 갱신 [E1-361][461-480]
         updateSettlementPanel();
+        // [턴 종료 결산] 이번 달 플레이어 세력 증감을 모달로 즉시 표시
+        showMonthlySettlementModal();
         // 지도(소속/영토) + 열려 있는 패널 갱신
         syncChinaMapCities();
         if (currentPanelCityId) {
@@ -5700,10 +5938,11 @@ function init(): void {
     // [309] 모드 창작 마당 — 스토어 주입 + 로드 완료 콜백
     modLoader = new RuntimeModLoader(engine['store']);
     modLoader.onModLoadComplete((result) => {
-        if (result.success) {
-            addLog(`📦 모드 마운트: ${result.meta.name} v${result.meta.version} — 무장 ${result.stats.officersLoaded} · 세력 ${result.stats.factionsLoaded} · 도시 ${result.stats.citiesLoaded} · 이벤트 ${result.stats.eventsLoaded}`);
-            syncChinaMapCities();
-        }
+        if (!result.success) return;
+        addLog(`📦 모드 마운트: ${result.meta.name} v${result.meta.version} — 무장 ${result.stats.officersLoaded} · 세력 ${result.stats.factionsLoaded} · 도시 ${result.stats.citiesLoaded} · 이벤트 ${result.stats.eventsLoaded} [309]`);
+        syncChinaMapCities();
+        updateSettlementPanel();
+        refreshModManagerPanel();
     });
 
     // [303] 다중 탭 뮤텍스 — BroadcastChannel 연결
@@ -6106,6 +6345,20 @@ const titleScreen = new TitleScreen({
 });
 titleScreen.setHasSave(hasAnySave);
 titleScreen.show();
+
+// [E43] IndexedDB 세이브 마이그레이션 — 기존 localStorage 슬롯을 IndexedDB 로 복사하고
+// IndexedDB 전용(큰) 세이브가 있으면 이어하기 버튼을 노출한다.
+void titleSlotManager.migrateToIndexedDB().then((mig) => {
+    const migratedCount = mig.migrated.length + (mig.migratedLegacy ? 1 : 0);
+    if (migratedCount > 0) {
+        addLog(`💾 IndexedDB 세이브 마이그레이션 ${migratedCount}건 완료 [E43]`);
+    }
+    if (mig.hydrated.length > 0 || (titleSlotManager.hasAnySave() && !hasAnySave)) {
+        titleScreen.setHasSave(true);
+    }
+}).catch(() => {
+    // IndexedDB 미지원(시크릿 모드 등)이어도 localStorage 세이브는 그대로 동작한다.
+});
 
 // 시나리오를 미리 적재한다. '신규 장수 생성'은 시나리오 화면을 거치지 않고
 // 곧바로 월드를 만들므로, 타이틀에서 첫 클릭이 빈 배열을 받으면 죽는다.
@@ -7032,6 +7285,20 @@ window.__game = {
     getCityScreenPosition: (cityId: string) => chinaMap?.getCityScreenPosition(cityId) ?? null,
     getEngine: () => engine,
     getStore: () => engine?.['store'] ?? null,
+    /** [309] 모드 로더 접근자 — E2E 에서 목록/롤백 검증용 */
+    getModLoader: () => modLoader,
+    /** [E43] PWA 업데이트 알림기 접근자 */
+    getSwUpdateNotifier: () => swUpdateNotifier,
+    /** [481-500] WebGL2 헥사 인스턴싱 10,000타일 실측 벤치마크 (E2E/콘솔용) */
+    runHexWebGL2Benchmark: (options?: { tileCount?: number; frames?: number; hexSize?: number }) =>
+        runHexWebGL2Benchmark(options),
+    /** [481-500] CPU 인스턴스 버퍼 준비 벤치마크 */
+    benchmarkHexInstanceBuild: (tileCount?: number, frames?: number) =>
+        benchmarkHexInstanceBuild(
+            generateHexBenchmarkTiles(tileCount ?? DEFAULT_HEX_BENCHMARK_TILES),
+            frames,
+            16,
+        ),
     /** [디버그] 마지막 턴의 실행 트리(번호가 붙은 계층 구조) */
     getTurnTrace: () => engine ? engine.getTurnTrace().getTree() : null,
     /** [디버그] 턴 트리를 텍스트로 — 콘솔에서 바로 보려면 이게 편하다 */
@@ -7208,3 +7475,17 @@ if (authPanelContainer) {
 
 // [312] 페이지 로드 시 공유 리플레이 파라미터 확인
 checkReplayParam();
+
+// [E43] PWA 새 버전 알림 — 새 Service Worker 설치가 확인되면 새로고침 배너를 띄운다.
+function initSwUpdateBanner(): void {
+    const banner = document.getElementById('sw-update-banner');
+    const applyBtn = document.getElementById('sw-update-apply');
+    const dismissBtn = document.getElementById('sw-update-dismiss');
+    swUpdateNotifier = setupSwUpdateNotifier({
+        onUpdateAvailable: () => { if (banner) banner.style.display = 'flex'; },
+        onApplyUpdate: () => { window.location.reload(); },
+    });
+    applyBtn?.addEventListener('click', () => { swUpdateNotifier?.applyUpdate(); });
+    dismissBtn?.addEventListener('click', () => { if (banner) banner.style.display = 'none'; });
+}
+initSwUpdateBanner();
