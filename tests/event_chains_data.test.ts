@@ -68,6 +68,11 @@ describe('연의전 체인 데이터 [300][106-114]', () => {
             'ev_05_zhugeliang', 'ev_05_chibi', 'ev_05_nanman_surrender',
             'ev_05_kongcheng', 'ev_05_yiling',
             'ev_07_gaopingling', 'ev_07_lebusishu',
+            'ev_01_guangzong', 'ev_01_he_jin_fall',
+            'ev_03_sun_ce_jade', 'ev_03_shen_town', 'ev_03_wancheng_siege',
+            'ev_06_jiang_wei_expedition', 'ev_06_dongxing',
+            'ev_07_jiange_surrender', 'ev_07_wu_fall',
+            'ev_08_three_edicts', 'ev_08_contested_throne',
         ]);
         for (const { node } of ALL) {
             if (!NEW_IDS.has(node.eventId)) continue;
