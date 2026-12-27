@@ -446,6 +446,10 @@ async function main() {
         const titleBackVisible = await cdp.evaluate("document.getElementById('title-screen').style.display !== 'none'");
         await cdp.evaluate("document.getElementById('btn-title-new').click()");
         await waitForDisplay('scenario-screen', 'flex');
+        const scenarioCardCount = await cdp.evaluate("document.querySelectorAll('.scenario-card').length");
+        const historicalScenarioIds = await cdp.evalJson(`(function(){return Array.from(document.querySelectorAll('.scenario-card')).map(function(el){return el.dataset.id;}).filter(function(id){return ['01','02','03','04','05','06'].indexOf(id) >= 0;});})()`);
+        if ((scenarioCardCount.value ?? 0) < 6) throw new Error(`scenario list too small: ${scenarioCardCount.value}`);
+        if (historicalScenarioIds.length !== 6) throw new Error(`historical scenarios missing: ${historicalScenarioIds.join(',')}`);
         await cdp.evaluate("document.querySelector('.scenario-card[data-id=\\\"07\\\"]').click()");
         const factionFlowOpen = await waitForDisplay('faction-screen', 'flex');
         await cdp.evaluate("document.getElementById('btn-faction-back').click()");

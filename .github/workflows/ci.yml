@@ -66,6 +66,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Performance regression check
+        run: node scripts/perf_regression.mjs
+
       - name: Browser E2E smoke
         run: node tests/e2e/browser_smoke.mjs
 

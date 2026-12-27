@@ -85,7 +85,7 @@ import {
 import { computeTurnEndPopups, snapshotBattleUnits } from './core/turn_end_popups.js';
 import { renderTurnEndPopupsHtml } from './ui/turn_end_popups_ui.js';
 import { RuntimeModLoader } from './core/runtime_mod_loader.js';
-import { renderModManagerHtml, renderCommunityGalleryHtml } from './ui/mod_manager_panel.js';
+import { renderModManagerHtml, renderCommunityGalleryHtml, renderModWorkshopHtml } from './ui/mod_manager_panel.js';
 import { buildDiscussionsUrl, type CommunityModEntry } from './core/community_mod_gallery.js';
 import { setupSwUpdateNotifier, type SwUpdateNotifier } from './core/sw_update_notifier.js';
 import { MultiTabMutexCoordinator } from './core/multi_tab_mutex_coordinator.js';
@@ -552,6 +552,48 @@ function updateSettlementPanel(): void {
     }
     prevSettlement = report;
     latestSettlement = report;
+}
+
+/** [턴 종료 결산] 이번 달 플레이어 세력 증감을 모달로 표시 */
+function showMonthlySettlementModal(): void {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const store = engine['store'];
+    const gs = store.getGlobalState();
+    const pid = gs.playerFactionId;
+    if (!pid) return;
+    const report = computeSettlement(store);
+    const mine = report.factions.find(f => f.factionId === pid);
+    if (!mine) return;
+    const prevMine = prevSettlement?.factions.find(f => f.factionId === pid);
+    const d = diffSettlement(prevMine, mine);
+    const fmt = (v: number) => `${v >= 0 ? '+' : ''}${v.toLocaleString()}`;
+    const modal = document.createElement('div');
+    modal.className = 'monthly-settlement-modal';
+    modal.style.cssText = 'position:fixed;bottom:16px;right:16px;background:rgba(20,20,35,.92);border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:14px 18px;min-width:260px;max-width:340px;z-index:2500;pointer-events:none;box-shadow:0 6px 24px rgba(0,0,0,.5);';
+    modal.innerHTML = `
+        <div style="color:#fff;font-size:.85rem;line-height:1.5;">
+            <div style="font-size:1rem;font-weight:700;margin-bottom:8px;">📅 ${report.year}년 ${report.month}월 결산 (턴 ${report.turn})</div>
+            <div style="display:grid;grid-template-columns:auto 1fr;gap:2px 10px;">
+                <span>👑 세력</span><span>${mine.factionName}</span>
+                <span>🏙️ 도시</span><span>${mine.cityCount}</span>
+                <span>💰 국고</span><span>${mine.gold.toLocaleString()} (${fmt(d.gold)})</span>
+                <span>🌾 병량</span><span>${mine.food.toLocaleString()} (${fmt(d.food)})</span>
+                <span>⚔️ 병력</span><span>${mine.troops.toLocaleString()} (${fmt(d.troops)})</span>
+                <span>👤 무장</span><span>${mine.officerCount} (${fmt(d.officerCount)})</span>
+                <span>📈 월수입</span><span>金${mine.goldIncome}/穀${mine.foodIncome}</span>
+                <span> morale 사기</span><span>${mine.avgMorale}</span>
+            </div>
+            <div style="margin-top:10px;text-align:right;">
+                <button type="button" class="msm-confirm" style="padding:4px 12px;border:none;border-radius:5px;background:#4a6fa5;color:#fff;cursor:pointer;font-size:.8rem;">확인</button>
+            </div>
+        </div>`;
+    const inner = modal.firstElementChild as HTMLElement | null;
+    if (inner) inner.style.pointerEvents = 'auto';
+    document.body.appendChild(modal);
+    modal.querySelector('.msm-confirm')?.addEventListener('click', () => modal.remove());
+    // 8초 후 자동 닫기
+    setTimeout(() => { if (modal.parentNode) modal.remove(); }, 8000);
 }
 
 /** 정산 패널 렌더 — 세력 비교 표 (수입/국고/병력/증감) [E1-361][461-480] */
@@ -5210,6 +5252,11 @@ let communityModEntries: CommunityModEntry[] = [];
 function syncModScenariosFromLoader(): void {
     const bundles = modLoader?.getLoadedScenarioBundles() ?? [];
     setModScenarios(convertModScenarios(bundles));
+    // 모드 로드/제거/우선순위 변경 시 시나리오 선택 화면이 열려 있으면 즉시 반영한다.
+    const screen = document.getElementById('scenario-select-screen');
+    if (screen && screen.style.display !== 'none') {
+        renderScenarioList(getCachedScenarios());
+    }
 }
 
 /**
@@ -5263,6 +5310,47 @@ function refreshModManagerPanel(): void {
     };
     bindPriority('.mod-priority-up', 1);
     bindPriority('.mod-priority-down', -1);
+}
+
+/** [309] 모드 워크숍 — 검증/로드/지우기 버튼 바인딩 */
+function bindModWorkshop(): void {
+    const textarea = document.getElementById('mod-workshop-textarea') as HTMLTextAreaElement | null;
+    const resultEl = document.getElementById('mod-workshop-result');
+    if (!textarea || !resultEl) return;
+    const show = (msg: string, ok: boolean) => {
+        resultEl.textContent = msg;
+        resultEl.style.color = ok ? '#9fd6a0' : '#e08a80';
+    };
+    document.getElementById('mod-validate-btn')?.addEventListener('click', () => {
+        const raw = textarea.value.trim();
+        if (!raw) { show('JSON 을 입력하세요', false); return; }
+        try {
+            JSON.parse(raw);
+            show('✓ JSON 구문 유효 — 로드로 실제 검증을 진행하세요', true);
+        } catch (e) {
+            show(`❌ JSON 구문 오류: ${e instanceof Error ? e.message : String(e)}`, false);
+        }
+    });
+    document.getElementById('mod-load-btn')?.addEventListener('click', () => {
+        const raw = textarea.value.trim();
+        if (!raw || !modLoader) { show('JSON 을 입력하고 모드 로더를 확인하세요', false); return; }
+        void modLoader.loadModFromFile(raw).then(result => {
+            if (result.success) {
+                showModToast(`📦 모드 마운트 성공: ${result.meta.name} v${result.meta.version}`, true);
+                addLog(`📦 모드 마운트: ${result.meta.name} v${result.meta.version} [309]`);
+                syncModScenariosFromLoader();
+                refreshModManagerPanel();
+                show(`✓ 로드 완료: ${result.meta.name} v${result.meta.version}`, true);
+            } else {
+                show(`❌ ${result.errors.join(' / ')}`, false);
+                showModToast(`❌ 모드 검증 실패: ${result.errors[0] ?? '알 수 없는 오류'}`, false);
+            }
+        });
+    });
+    document.getElementById('mod-clear-btn')?.addEventListener('click', () => {
+        textarea.value = '';
+        if (resultEl) { resultEl.textContent = ''; resultEl.style.color = ''; }
+    });
 }
 
 function setupModDragDrop(): void {
@@ -5470,6 +5558,9 @@ function renderA11yPanel(): void {
     // [309] 모드 관리 섹션 — 마운트된 모드 목록/제거 버튼
     content.insertAdjacentHTML('beforeend', '<div class="mod-manager" id="mod-manager-section"></div>');
     refreshModManagerPanel();
+    // [309] 모드 워크숍 — JSON 편집/검증/로드 (드래그&드롭과 동일 파이프라인)
+    content.insertAdjacentHTML('beforeend', renderModWorkshopHtml());
+    bindModWorkshop();
     content.querySelectorAll('.a11y-option').forEach((btn) => {
         btn.addEventListener('click', () => {
             const el = btn as HTMLElement;
@@ -5801,6 +5892,8 @@ btnNextMonth.addEventListener('click', async () => {
         addLog(`📅 ${gs.time.year}년 ${gs.time.month}월 — 턴 ${gs.turnCount}`);
         // 월말 정산 요약 갱신 [E1-361][461-480]
         updateSettlementPanel();
+        // [턴 종료 결산] 이번 달 플레이어 세력 증감을 모달로 즉시 표시
+        showMonthlySettlementModal();
         // 지도(소속/영토) + 열려 있는 패널 갱신
         syncChinaMapCities();
         if (currentPanelCityId) {

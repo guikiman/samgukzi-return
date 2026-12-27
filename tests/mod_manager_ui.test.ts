@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { renderModManagerHtml, escapeModHtml } from '../src/ui/mod_manager_panel.js';
+import { renderModManagerHtml, escapeModHtml, renderModWorkshopHtml } from '../src/ui/mod_manager_panel.js';
 import type { ModMeta } from '../src/core/runtime_mod_loader.js';
 
 const meta = (overrides: Partial<ModMeta> = {}): ModMeta => ({
@@ -73,6 +73,31 @@ describe('main.ts 모드 템플릿 리터럴 회귀 가드 [309]', () => {
         expect(mainSrc).toContain("${result.errors[0] ?? '알 수 없는 오류'}");
         expect(mainSrc).toContain('${result.errors.join(\' / \')}');
     });
+});
+
+describe('renderModWorkshopHtml [309]', () => {
+    it('편집 textarea 와 검증/로드/지우기 버튼, 결과 영역을 렌더링한다', () => {
+        const html = renderModWorkshopHtml();
+        expect(html).toContain('mod-workshop-section');
+        expect(html).toContain('mod-workshop-textarea');
+        expect(html).toContain('mod-validate-btn');
+        expect(html).toContain('mod-load-btn');
+        expect(html).toContain('mod-clear-btn');
+        expect(html).toContain('mod-workshop-result');
+    });
+});
+
+describe('main.ts 모드 워크숍 배선 회귀 가드 [309]', () => {
+    const mainSrc = readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+    it('워크숍 렌더/바인딩이 연결되어 있다', () => {
+        expect(mainSrc).toContain('renderModWorkshopHtml(');
+        expect(mainSrc).toContain('bindModWorkshop();');
+        expect(mainSrc).toContain('modLoader.loadModFromFile(raw)');
+    });
+});
+
+describe('main.ts 모드 패널 회귀 가드 [309]', () => {
+    const mainSrc = readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
 
     it('화면 설정 패널이 모드 관리 섹션과 언로드 버튼을 연결한다', () => {
         expect(mainSrc).toContain("id=\"mod-manager-section\"");

@@ -39,6 +39,21 @@ export function renderModConflictsHtml(conflicts: readonly ModConflict[]): strin
 }
 
 /** 마운트된 모드 목록 HTML. 비어 있으면 드래그&드롭 안내를 보여준다. */
+/** [309] 모드 창작 워크숍 — JSON 직접 편집·검증·로드 UI */
+export function renderModWorkshopHtml(): string {
+    return `<div class="mod-workshop" id="mod-workshop-section">
+        <div class="cdp-section-title mod-workshop-title">MOD 워크숍 — JSON 편집·검증·로드</div>
+        <p class="mod-workshop-hint ss-hint">모드 JSON 을 아래에 붙여넣고 검증 후 로드하세요. 드래그&드롭과 동일한 검증 파이프라인을 사용합니다.</p>
+        <textarea id="mod-workshop-textarea" class="mod-workshop-textarea" rows="8" placeholder='{ "meta": { "id": "my_mod", "name": "...", "version": "1.0.0" }, "officers": [], "factions": [], "cities": [], "scenarios": [] }'></textarea>
+        <div class="mod-workshop-actions">
+            <button type="button" class="mod-validate-btn" id="mod-validate-btn">검증</button>
+            <button type="button" class="mod-load-btn" id="mod-load-btn">로드</button>
+            <button type="button" class="mod-clear-btn" id="mod-clear-btn">지우기</button>
+        </div>
+        <div id="mod-workshop-result" class="mod-workshop-result ss-hint" aria-live="polite"></div>
+    </div>`;
+}
+
 export function renderModManagerHtml(
     mods: readonly ModMeta[],
     conflicts: readonly ModConflict[] = [],
