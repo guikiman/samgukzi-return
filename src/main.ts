@@ -133,6 +133,12 @@ import { ChronicleManager } from './core/chronicle_system.js';
 import { resolveCityClimateRegion } from './core/monthly_report.js';
 import { computeVagrantStrength, getRaidCommandCostForStore } from './core/vagrant_monthly_actions.js';
 import { DIFFICULTY_MULTIPLIERS } from './core/difficulty_balance_system.js';
+import {
+    runHexWebGL2Benchmark,
+    benchmarkHexInstanceBuild,
+    generateHexBenchmarkTiles,
+    DEFAULT_HEX_BENCHMARK_TILES,
+} from './core/webgl2_hex_instanced_renderer.js';
 // [2026-10-03 제거] 튜토리얼·온보딩 안내를 완전 삭제했다(사용자 요청).
 //   없어진 것: 첫 플레이 자동 안내, 「❓ 도움말」버튼(H), 안내 패널, 스포트라이트.
 //   함께 사라진 파일: core/tutorial_system.ts · core/onboarding_state.ts ·
@@ -7190,6 +7196,16 @@ window.__game = {
     getModLoader: () => modLoader,
     /** [E43] PWA 업데이트 알림기 접근자 */
     getSwUpdateNotifier: () => swUpdateNotifier,
+    /** [481-500] WebGL2 헥사 인스턴싱 10,000타일 실측 벤치마크 (E2E/콘솔용) */
+    runHexWebGL2Benchmark: (options?: { tileCount?: number; frames?: number; hexSize?: number }) =>
+        runHexWebGL2Benchmark(options),
+    /** [481-500] CPU 인스턴스 버퍼 준비 벤치마크 */
+    benchmarkHexInstanceBuild: (tileCount?: number, frames?: number) =>
+        benchmarkHexInstanceBuild(
+            generateHexBenchmarkTiles(tileCount ?? DEFAULT_HEX_BENCHMARK_TILES),
+            frames,
+            16,
+        ),
     /** [디버그] 마지막 턴의 실행 트리(번호가 붙은 계층 구조) */
     getTurnTrace: () => engine ? engine.getTurnTrace().getTree() : null,
     /** [디버그] 턴 트리를 텍스트로 — 콘솔에서 바로 보려면 이게 편하다 */

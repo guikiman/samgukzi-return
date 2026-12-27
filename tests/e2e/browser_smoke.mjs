@@ -748,6 +748,12 @@ async function main() {
             "var _res=document.getElementById('cdp-action-result');" +
             "return {pending:e.domesticScheduler.pendingCount,result:_res?_res.textContent:''};})()");
 
+        // [481-500] WebGL2 헥사 인스턴싱 10,000 타일 벤치마크 — 단일 draw 호출 + CPU 예산 검증
+        const webgl2Probe = await cdp.evalJson(
+            "(function(){var out={};try{out.gpu=window.__game.runHexWebGL2Benchmark({tileCount:10000,frames:5});" +
+            "out.cpu=window.__game.benchmarkHexInstanceBuild(10000,20);}catch(e){out.error=String(e);}return out;})()");
+        console.log('WEBGL2_PROBE:', JSON.stringify(webgl2Probe));
+
         // 시나리오별 검증 후 기존 05 회귀 흐름을 위해 페이지 초기화
         await cdp.call('Page.reload');
         await delay(1200);
@@ -1040,7 +1046,7 @@ async function main() {
         // 이후 프로브는 사람이 보는 그대로의 화면을 검사해야 한다.
         await cdp.evaluate("window.__game.setDialogueInstant(false)");
 
-        const result = { flowProbe, scenario07Probe, captiveBattleProbe, monthlyReportProbe, cityChronicleProbe, chronicleFilterProbe, mapVisibilityProbe, mapScreenshotProbe, mapClickProbe, dialogueProbe, buildingProbe, domesticProbe, progress, graphProbe, a11yProbe, modManagerProbe, keyboardProbe, mobileProbe, saveLoadProbe, replayProbe, replayUiProbe, authProbe, forced, ending, consoleErrors: consoleErrors.slice(0, 10), notFound: notFound.slice(0, 5), pageErrors: pageErrors.slice(0, 10) };
+        const result = { flowProbe, scenario07Probe, captiveBattleProbe, monthlyReportProbe, cityChronicleProbe, chronicleFilterProbe, mapVisibilityProbe, mapScreenshotProbe, mapClickProbe, dialogueProbe, buildingProbe, domesticProbe, webgl2Probe, progress, graphProbe, a11yProbe, modManagerProbe, keyboardProbe, mobileProbe, saveLoadProbe, replayProbe, replayUiProbe, authProbe, forced, ending, consoleErrors: consoleErrors.slice(0, 10), notFound: notFound.slice(0, 5), pageErrors: pageErrors.slice(0, 10) };
         console.log(JSON.stringify(result, null, 2));
 
         const resource404 = consoleErrors.filter((e) => e.includes('Failed to load resource'));
@@ -1083,6 +1089,15 @@ async function main() {
             dialogue: dialogueProbe.facilityOpen && dialogueProbe.facilityCount === 8 && dialogueProbe.facilityNames.some(name => name.includes('훈련장')) && dialogueProbe.officerOpen && dialogueProbe.choices >= 2 && dialogueProbe.giftPreview.includes('옥비') && dialogueProbe.giftPreview.includes('희귀') && dialogueProbe.giftPreview.includes('+14') && dialogueProbe.giftAfterGold === dialogueProbe.giftBeforeGold - 500 && dialogueProbe.giftAfterAffinity !== dialogueProbe.giftBeforeAffinity,
             buildings: buildingProbe.count >= 5 && buildingProbe.selected === true && buildingProbe.invested && buildingProbe.stateCount >= 1,
             domestic: domesticProbe.pending >= 1 && domesticProbe.result.includes('자동 내정'),
+            // [481-500] WebGL2 인스턴싱: 10,000 인스턴스 × 단일 draw 호출, CPU 프레임 예산 준수
+            webgl2Hex: !!webgl2Probe.gpu
+                && webgl2Probe.gpu.contextVersion === 2
+                && webgl2Probe.gpu.instanceCount === 10000
+                && webgl2Probe.gpu.tileCount === 10000
+                && webgl2Probe.gpu.drawCallsPerFrame === 1
+                && webgl2Probe.gpu.glError === 0
+                && webgl2Probe.cpu?.tileCount === 10000
+                && webgl2Probe.cpu?.withinBudget === true,
             ui: graphProbe.open === 'block' && graphProbe.closed && (graphProbe.rows > 0 || graphProbe.hint === true) && a11yProbe.open === 'block' && a11yProbe.cbActive && keyboardProbe.helpOpen && keyboardProbe.helpClosed && keyboardProbe.paused && keyboardProbe.resumed && mobileProbe.touchAction === 'none' && mobileProbe.canvasWidth > 0 && mobileProbe.viewport === 390,
             persistence: saveLoadProbe.saved && saveLoadProbe.uiInSave && saveLoadProbe.visitedAfterClick && saveLoadProbe.visitedInCompressedSave && saveLoadProbe.buildingStateInCompressedSave,
             modManager: modManagerProbe.emptyHint === true
@@ -1293,6 +1308,12 @@ async function main() {
             && buildingProbe.stateCount >= 1
             && domesticProbe.pending >= 1
             && domesticProbe.result.includes('자동 내정')
+            && !!webgl2Probe.gpu
+            && webgl2Probe.gpu.contextVersion === 2
+            && webgl2Probe.gpu.instanceCount === 10000
+            && webgl2Probe.gpu.drawCallsPerFrame === 1
+            && webgl2Probe.gpu.glError === 0
+            && webgl2Probe.cpu?.withinBudget === true
             && resource404.length === notFound.length
             && onlyFavicon404
             && progress.length === 4
