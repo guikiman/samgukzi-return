@@ -216,6 +216,19 @@ export interface ModScenarioDef {
     }[];
 }
 
+/** [309] 모드 언로드 롤백 저널 항목 — 주입 전 상태를 기록해 되돌린다. */
+interface ModRollbackEntry {
+    readonly kind: 'officer' | 'faction' | 'city';
+    readonly id: string;
+    readonly created: boolean;
+    /** created=false 일 때만: 주입 전 엔티티 깊은 복사본 */
+    readonly before?: Officer | Faction | City;
+}
+
+function cloneEntity<T>(value: T): T {
+    return JSON.parse(JSON.stringify(value)) as T;
+}
+
 /** 모드 로드 결과 */
 export interface ModLoadResult {
     readonly meta: ModMeta;
@@ -629,6 +642,8 @@ export class RuntimeModLoader {
     private readonly validator: SchemaValidator;
     private readonly registry: ModRegistry;
     private readonly onModLoad: ((result: ModLoadResult) => void)[] = [];
+    /** [309] 모드별 주입 롤백 저널 — unloadMod 시 역순으로 되돌린다. */
+    private readonly journals: Map<string, ModRollbackEntry[]> = new Map();
 
     constructor(store: IGameStore) {
         this.store = store;
@@ -707,10 +722,13 @@ export class RuntimeModLoader {
             };
         }
 
-        // 4. Hot Injection
+        // 4. Hot Injection — 주입 전 스냅샷을 저널에 남겨 언로드 시 완전 롤백 [309]
+        const journal: ModRollbackEntry[] = [];
         try {
-            this.hotInject(data, stats, warnings);
+            this.hotInject(data, stats, warnings, journal);
         } catch (err) {
+            // 부분 주입된 엔티티가 남지 않도록 즉시 되돌린다.
+            this.rollbackEntries(journal);
             this.registry.unregister(data.meta.id);
             return {
                 meta: data.meta,
@@ -721,6 +739,7 @@ export class RuntimeModLoader {
                 timestamp: Date.now(),
             };
         }
+        this.journals.set(data.meta.id, journal);
 
         const result: ModLoadResult = {
             meta: data.meta,
@@ -743,13 +762,19 @@ export class RuntimeModLoader {
     // 핫 인젝션 — GameStore 동적 주입
     // ============================================================
 
-    private hotInject(data: ModData, stats: { [key: string]: number }, warnings: string[]): void {
+    private hotInject(
+        data: ModData,
+        stats: { [key: string]: number },
+        warnings: string[],
+        journal: ModRollbackEntry[],
+    ): void {
         // 4a. 무장 주입
         if (data.officers) {
             for (const o of data.officers) {
                 const existing = this.store.getOfficer(o.id);
                 if (existing) {
-                    // 기존 무장 업데이트
+                    // 기존 무장 업데이트 — 롤백용으로 주입 전 상태를 깊은 복사로 보관
+                    journal.push({ kind: 'officer', id: o.id, created: false, before: cloneEntity(existing) });
                     this.store.updateOfficer(o.id, {
                         name: o.name,
                         ...(o.stats ? { stats: { ...existing.stats, ...o.stats } } : {}),
@@ -764,6 +789,7 @@ export class RuntimeModLoader {
                     } as any);
                 } else {
                     // 신규 무장 추가
+                    journal.push({ kind: 'officer', id: o.id, created: true });
                     this.store.addOfficer({
                         id: o.id,
                         name: o.name,
@@ -832,6 +858,7 @@ export class RuntimeModLoader {
             for (const f of data.factions) {
                 const existing = this.store.getFaction(f.id);
                 if (existing) {
+                    journal.push({ kind: 'faction', id: f.id, created: false, before: cloneEntity(existing) });
                     this.store.updateFaction(f.id, {
                         name: f.name,
                         ...(f.reputation !== undefined ? { reputation: f.reputation } : {}),
@@ -839,6 +866,7 @@ export class RuntimeModLoader {
                         ...(f.lordId !== undefined ? { leaderId: f.lordId } : {}),
                     } as any);
                 } else {
+                    journal.push({ kind: 'faction', id: f.id, created: true });
                     const faction: Faction = {
                         id: f.id,
                         name: f.name,
@@ -873,6 +901,7 @@ export class RuntimeModLoader {
             for (const c of data.cities) {
                 const existing = this.store.getCity(c.id);
                 if (existing) {
+                    journal.push({ kind: 'city', id: c.id, created: false, before: cloneEntity(existing) });
                     this.store.updateCity(c.id, {
                         name: c.name,
                         ...(c.population !== undefined ? { population: c.population } : {}),
@@ -881,6 +910,7 @@ export class RuntimeModLoader {
                         ...(c.factionId !== undefined ? { ownerId: c.factionId } : {}),
                     } as any);
                 } else {
+                    journal.push({ kind: 'city', id: c.id, created: true });
                     const city: City = {
                         id: c.id,
                         name: c.name,
@@ -931,14 +961,53 @@ export class RuntimeModLoader {
     // ============================================================
 
     /**
-     * 모드 제거 (GameStore에서 되돌리기)
+     * 모드 제거 — 주입 저널을 역순으로 되돌려 GameStore를 로드 전 상태로 복원한다. [309]
      *
-     * ⚠ 주의: 완전한 롤백은 모드 로드 전 스냅샷이 필요
+     * - 모드가 새로 만든 엔티티: 제거 (무장/세력/도시)
+     * - 모드가 덮어쓴 기존 엔티티: 주입 전 스냅샷으로 복원
      *
      * @param modId  제거할 모드 ID
+     * @returns      레지스트리 또는 저널에서 제거됐으면 true
      */
     unloadMod(modId: string): boolean {
-        return this.registry.unregister(modId);
+        const journal = this.journals.get(modId);
+        const unregistered = this.registry.unregister(modId);
+        if (journal) {
+            this.rollbackEntries(journal);
+            this.journals.delete(modId);
+        }
+        return unregistered || journal !== undefined;
+    }
+
+    /** 저널을 역순으로 되돌린다. */
+    private rollbackEntries(journal: readonly ModRollbackEntry[]): void {
+        for (let i = journal.length - 1; i >= 0; i--) {
+            const entry = journal[i];
+            try {
+                if (entry.kind === 'officer') {
+                    if (entry.created) this.store.removeOfficer(entry.id as OfficerID);
+                    else this.store.updateOfficer(entry.id as OfficerID, entry.before as Officer);
+                } else if (entry.kind === 'faction') {
+                    if (entry.created) this.store.removeFaction(entry.id as FactionID);
+                    else this.store.updateFaction(entry.id as FactionID, entry.before as Faction);
+                } else {
+                    if (entry.created) this.store.removeCity(entry.id as CityID);
+                    else this.store.updateCity(entry.id as CityID, entry.before as City);
+                }
+            } catch {
+                // 개별 항목 롤백 실패가 나머지 복원을 막지 않도록 계속 진행
+            }
+        }
+    }
+
+    /** 로드된 모드 메타 목록 — 로드 순서대로 [309] */
+    getLoadedMods(): ModMeta[] {
+        const out: ModMeta[] = [];
+        for (const id of this.registry.loadedModIds) {
+            const meta = this.registry.getMod(id);
+            if (meta) out.push(meta);
+        }
+        return out;
     }
 
     // ============================================================

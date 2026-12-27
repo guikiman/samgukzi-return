@@ -620,6 +620,13 @@
 </div>
 <div id="mod-result-toast" style="display:none;"></div>
 
+<!-- [E43] PWA 새 버전 알림 — 새 Service Worker 설치 시 표시 (main.ts 의 SwUpdateNotifier) -->
+<div id="sw-update-banner" role="status" aria-live="polite" style="display:none;">
+    <span class="sw-update-text">🔄 새 버전이 준비되었습니다</span>
+    <button id="sw-update-apply" class="title-btn small" type="button">새로고침</button>
+    <button id="sw-update-dismiss" class="sw-update-dismiss" type="button" aria-label="나중에" title="나중에">✕</button>
+</div>
+
 <!-- 복수 미니게임 모달 [32][33] — 플레이어 관여 일기토/설전 -->
 <div id="vengeance-modal" role="dialog" aria-modal="true" aria-labelledby="vm-title" tabindex="-1" style="display:none;">
     <div class="vm-frame">
@@ -717,16 +724,6 @@
     if (container && adapter) {
         window.authFlow = createAuthFlow({ container, client: adapter });
         window.authFlow.mount();
-    }
-</script>
-<script>
-    // [E43] PWA ServiceWorker 등록 — 오프라인 캐싱 플레이 지원
-    if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-            navigator.serviceWorker.register('sw.js').catch(function () {
-                // 등록 실패(예: 비보안 컨텍스트) 시에도 게임은 정상 구동
-            });
-        });
     }
 </script>
 </body>

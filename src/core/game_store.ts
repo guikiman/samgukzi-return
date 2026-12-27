@@ -406,6 +406,30 @@ class GameStore implements IGameStore {
         this.notify();
     }
 
+    /** 도시 제거 — 모드 언로드 롤백 [309]. 도시를 거점으로 삼던 무장/세력 참조를 함께 정리한다. */
+    removeCity(id: CityID): void {
+        const city = this.state.cities[id];
+        if (!city) return;
+        if (city.ownerId) {
+            const fac = this.state.factions[city.ownerId];
+            if (fac && fac.cities.includes(id)) {
+                this.state.factions[city.ownerId] = { ...fac, cities: fac.cities.filter(c => c !== id) };
+            }
+            const idx = this.state.byFaction.cities[city.ownerId];
+            if (idx) this.state.byFaction.cities[city.ownerId] = idx.filter(c => c !== id);
+        }
+        delete this.state.cities[id];
+        delete this.state.byCity.officers[id];
+        // 이 도시에 있던 무장의 cityId 참조 정리 — 인덱스도 함께 뺀다.
+        for (const [officerId, officer] of Object.entries(this.state.officers)) {
+            if (officer.cityId === id) {
+                this.state.officers[officerId] = { ...officer, cityId: null };
+                removeFromIndex(this.state.byCity.officers, id, officerId);
+            }
+        }
+        this.notify();
+    }
+
     /** 세력 제거 — 멸망 처리용. 소속 도시 무주화 + 무장/인덱스 정리 [213] */
     removeFaction(id: FactionID): void {
         const faction = this.state.factions[id];

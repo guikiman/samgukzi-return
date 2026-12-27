@@ -812,6 +812,34 @@ async function main() {
             "out.cbActive=!!document.querySelector('#a11y-content [data-cb=\"deuteranopia\"].active');" +
             "document.getElementById('a11y-close').click();return out;})()");
 
+        // (b-2) [309] 모드 관리 UI — 드래그&드롭 마운트 → 목록 표시 → 제거 롤백
+        const modManagerProbe = await cdp.evalJson(
+            "(async function(){var out={};var g=window.__game,s=g.getStore();" +
+            "document.getElementById('btn-settings').click();" +
+            "var host=document.getElementById('mod-manager-section');" +
+            "out.emptyHint=!!host&&host.textContent.indexOf('마운트된 모드가 없습니다')>=0;" +
+            "var modJson=JSON.stringify({meta:{id:'e2e_mod',name:'E2E 모드',version:'1.0.0',author:'e2e',description:'drag drop test',createdAt:'2026-12-27'}," +
+            "officers:[{id:'e2e_off',name:'E2E무장',birthYear:180,stats:{leadership:88}}]," +
+            "cities:[{id:'e2e_city',name:'E2E도시',x:0.3,y:0.3}]});" +
+            "var dt=new DataTransfer();dt.items.add(new File([modJson],'e2e_mod.json',{type:'application/json'}));" +
+            "window.dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}));" +
+            "for(var i=0;i<60&&!s.getOfficer('e2e_off');i++){await new Promise(function(r){setTimeout(r,50);});}" +
+            "await new Promise(function(r){setTimeout(r,30);});" +
+            "out.mountedOfficer=!!s.getOfficer('e2e_off');out.mountedCity=!!s.getCity('e2e_city');" +
+            "out.mountToast=(document.getElementById('mod-result-toast')||{}).textContent||'';" +
+            "out.listCount=document.querySelectorAll('#mod-manager-section .mod-item').length;" +
+            "out.listText=(document.querySelector('#mod-manager-section .mod-item')||{}).textContent||'';" +
+            "var btn=document.querySelector('#mod-manager-section .mod-remove-btn');" +
+            "if(btn)btn.click();" +
+            "out.removedOfficer=!s.getOfficer('e2e_off');out.removedCity=!s.getCity('e2e_city');" +
+            "out.listCountAfter=document.querySelectorAll('#mod-manager-section .mod-item').length;" +
+            "out.removeToast=(document.getElementById('mod-result-toast')||{}).textContent||'';" +
+            "document.getElementById('a11y-close').click();" +
+            "var swBanner=document.getElementById('sw-update-banner');" +
+            "out.swBanner=!!swBanner;out.swNotifier=!!g.getSwUpdateNotifier();" +
+            "out.swBannerHidden=!!swBanner&&getComputedStyle(swBanner).display==='none';" +
+            "return out;})()");
+
         // (c) 키보드 단축키 — H/Escape/P [461-480]
         // Escape 는 "가장 위 오버레이" 하나만 닫는다(closeTopOverlay 순서). 앞선 프로브가
         // 패널을 열어 둔 채면 Escape 가 그 패널을 닫아 도움말이 닫히지 않으므로,
@@ -1012,7 +1040,7 @@ async function main() {
         // 이후 프로브는 사람이 보는 그대로의 화면을 검사해야 한다.
         await cdp.evaluate("window.__game.setDialogueInstant(false)");
 
-        const result = { flowProbe, scenario07Probe, captiveBattleProbe, monthlyReportProbe, cityChronicleProbe, chronicleFilterProbe, mapVisibilityProbe, mapScreenshotProbe, mapClickProbe, dialogueProbe, buildingProbe, domesticProbe, progress, graphProbe, a11yProbe, keyboardProbe, mobileProbe, saveLoadProbe, replayProbe, replayUiProbe, authProbe, forced, ending, consoleErrors: consoleErrors.slice(0, 10), notFound: notFound.slice(0, 5), pageErrors: pageErrors.slice(0, 10) };
+        const result = { flowProbe, scenario07Probe, captiveBattleProbe, monthlyReportProbe, cityChronicleProbe, chronicleFilterProbe, mapVisibilityProbe, mapScreenshotProbe, mapClickProbe, dialogueProbe, buildingProbe, domesticProbe, progress, graphProbe, a11yProbe, modManagerProbe, keyboardProbe, mobileProbe, saveLoadProbe, replayProbe, replayUiProbe, authProbe, forced, ending, consoleErrors: consoleErrors.slice(0, 10), notFound: notFound.slice(0, 5), pageErrors: pageErrors.slice(0, 10) };
         console.log(JSON.stringify(result, null, 2));
 
         const resource404 = consoleErrors.filter((e) => e.includes('Failed to load resource'));
@@ -1057,6 +1085,18 @@ async function main() {
             domestic: domesticProbe.pending >= 1 && domesticProbe.result.includes('자동 내정'),
             ui: graphProbe.open === 'block' && graphProbe.closed && (graphProbe.rows > 0 || graphProbe.hint === true) && a11yProbe.open === 'block' && a11yProbe.cbActive && keyboardProbe.helpOpen && keyboardProbe.helpClosed && keyboardProbe.paused && keyboardProbe.resumed && mobileProbe.touchAction === 'none' && mobileProbe.canvasWidth > 0 && mobileProbe.viewport === 390,
             persistence: saveLoadProbe.saved && saveLoadProbe.uiInSave && saveLoadProbe.visitedAfterClick && saveLoadProbe.visitedInCompressedSave && saveLoadProbe.buildingStateInCompressedSave,
+            modManager: modManagerProbe.emptyHint === true
+                && modManagerProbe.mountedOfficer === true
+                && modManagerProbe.mountedCity === true
+                && modManagerProbe.mountToast.includes('E2E 모드')
+                && modManagerProbe.mountToast.includes('v1.0.0')
+                && modManagerProbe.listCount === 1
+                && modManagerProbe.listText.includes('E2E 모드')
+                && modManagerProbe.removedOfficer === true
+                && modManagerProbe.removedCity === true
+                && modManagerProbe.listCountAfter === 0
+                && modManagerProbe.removeToast.includes('E2E 모드'),
+            pwaUpdate: modManagerProbe.swBanner === true && modManagerProbe.swNotifier === true && modManagerProbe.swBannerHidden === true,
             replay: replayProbe.encoded && replayProbe.roundTrip && replayProbe.units === 2 && replayProbe.finished && replayProbe.urlLen < 100 * 1024,
             replaySpeedUi: replayUiProbe.loaded
                 && replayUiProbe.defaults.visible
@@ -1278,6 +1318,21 @@ async function main() {
             && saveLoadProbe.visitedAfterClick === true
             && saveLoadProbe.visitedInCompressedSave === true
             && saveLoadProbe.buildingStateInCompressedSave === true
+            // [309] 모드 관리 UI + 제거 롤백 / [E43] PWA 새 버전 배너
+            && modManagerProbe.emptyHint === true
+            && modManagerProbe.mountedOfficer === true
+            && modManagerProbe.mountedCity === true
+            && modManagerProbe.mountToast.includes('E2E 모드')
+            && modManagerProbe.mountToast.includes('v1.0.0')
+            && modManagerProbe.listCount === 1
+            && modManagerProbe.listText.includes('E2E 모드')
+            && modManagerProbe.removedOfficer === true
+            && modManagerProbe.removedCity === true
+            && modManagerProbe.listCountAfter === 0
+            && modManagerProbe.removeToast.includes('E2E 모드')
+            && modManagerProbe.swBanner === true
+            && modManagerProbe.swNotifier === true
+            && modManagerProbe.swBannerHidden === true
             // [312] 리플레이 압축→재생 라운드트립
             && replayProbe.encoded === true
             && replayProbe.roundTrip === true

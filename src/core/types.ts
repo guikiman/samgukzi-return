@@ -660,8 +660,12 @@ export interface IGameStore {
     removeOfficer(id: OfficerID): void;
     /** 세력 추가 — 모딩 핫 인젝션 [309] 및 런타임 세력 생성용 */
     addFaction(faction: Faction): void;
+    /** 세력 제거 — 모드 언로드 롤백 [309] 및 멸망 처리용 */
+    removeFaction(id: FactionID): void;
     /** 도시 추가 — 모딩 핫 인젝션 [309] 및 런타임 도시 생성용 */
     addCity(city: City): void;
+    /** 도시 제거 — 모드 언로드 롤백 [309] */
+    removeCity(id: CityID): void;
     addRelationship(edge: RelationshipEdge): void;
     /** 전략 요충지 — 점령 가능한 지형 엔티티 */
     getMapFeature(id: string): MapFeature | null;
