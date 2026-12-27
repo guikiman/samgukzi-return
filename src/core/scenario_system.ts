@@ -1379,6 +1379,7 @@ export function buildWorld(scenario: ScenarioData, playerFactionIndex: number): 
         const farming = cityProfile.farming ?? 42 + (idx % 4) * 6;
         const technology = cityProfile.technology ?? 28 + (idx % 3) * 7;
         const publicOrder = cityProfile.public_order ?? 60 + (idx % 2) * 8;
+        const clampStat = (v: number) => Math.max(0, Math.min(100, v));
 
         cities.push({
             id: cityId,
@@ -1401,10 +1402,10 @@ export function buildWorld(scenario: ScenarioData, playerFactionIndex: number): 
             isCapital: true,
             development,
             developmentStats: {
-                commerce, maxCommerce: 100,
-                farming, maxFarming: 100,
-                technology, maxTechnology: 100,
-                publicOrder, maxPublicOrder: 100,
+                commerce: clampStat(commerce), maxCommerce: 100,
+                farming: clampStat(farming), maxFarming: 100,
+                technology: clampStat(technology), maxTechnology: 100,
+                publicOrder: clampStat(publicOrder), maxPublicOrder: 100,
             },
             loyalty: cityProfile.loyalty ?? 78,
             danger: cityProfile.danger ?? 12,
@@ -1458,10 +1459,12 @@ export function buildWorld(scenario: ScenarioData, playerFactionIndex: number): 
             isCapital: false,
             development,
             developmentStats: {
-                commerce: profile.commerce ?? 35 + cityIndex * 5, maxCommerce: 100,
-                farming: profile.farming ?? 38 + cityIndex * 4, maxFarming: 100,
-                technology: profile.technology ?? 25 + cityIndex * 5, maxTechnology: 100,
-                publicOrder: profile.public_order ?? 55 + cityIndex * 3, maxPublicOrder: 100,
+                // 초기 개발 지표가 상한 100 을 넘지 않게 자른다 — 2차 도시는 인덱스에 비례해
+                // 기술이 105·110 이 되던 결함이 있었다(12개월 플레이 테스트에서 발견).
+                commerce: Math.min(100, profile.commerce ?? 35 + cityIndex * 5), maxCommerce: 100,
+                farming: Math.min(100, profile.farming ?? 38 + cityIndex * 4), maxFarming: 100,
+                technology: Math.min(100, profile.technology ?? 25 + cityIndex * 5), maxTechnology: 100,
+                publicOrder: Math.min(100, profile.public_order ?? 55 + cityIndex * 3), maxPublicOrder: 100,
             },
             loyalty: profile.loyalty ?? 68 + cityIndex * 2,
             danger: profile.danger ?? 16 + cityIndex * 3,

@@ -54,7 +54,10 @@ SHA 만 바뀌고 실체는 같았다. 번들은 독립적인 가치가 없었�
 
 - [x] src/data 가드 테스트의 커밋 타이밍 의존성 — `620e14e` 에서 globalSetup 방식으로 해결
 
-- [ ] **src/data 가드 테스트가 transient하게 red 가 된다 (2026-09-30 기록, 이번엔 미해결)**
+- [x] **src/data 가드 테스트가 transient하게 red 가 된다 (2026-09-30 기록 → 2026-12-27 해결 확인)**
+      `tests/officer_ui_wiring.test.ts` 에서 git status 를 검사하던 두 테스트는 제거되었고,
+      같은 불변식이 `tests/support/data_guard_setup.ts` 의 globalSetup 으로 옮겨졌다.
+      전체 스위트 2632건 실행 결과 green 을 확인했다. 아래는 당시 기록이다.
       `tests/officer_ui_wiring.test.ts` 의
       `reports no modification to any file under src/data/` 는
       `git status --porcelain -- src/data/` 결과를 그대로 검사한다.
